@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getKeyById, getSignatureForKey, MUSICAL_KEYS } from "../domain/music/key-signatures";
 import {
   chordPitchesAtOctave,
@@ -32,12 +32,22 @@ const KEY_ORDER = [
 const MAJOR_KEYS = KEY_ORDER.map((id) => getKeyById(id)!).filter((key) => key.mode === "major");
 const LESSON_VIEWS = ["theory", "chords", "practice", "review"] as const;
 type LessonView = (typeof LESSON_VIEWS)[number];
+type Theme = "synth" | "classic";
 
 function initialLanguage(): Language {
   try {
     return window.localStorage.getItem("piano-practice-language") === "de" ? "de" : "en";
   } catch {
     return "en";
+  }
+}
+
+function initialTheme(): Theme {
+  try {
+    // The old "default" value referred to the classic palette; migrate it to the new default.
+    return window.localStorage.getItem("piano-practice-theme") === "classic" ? "classic" : "synth";
+  } catch {
+    return "synth";
   }
 }
 
@@ -56,12 +66,14 @@ function chordTargetPitches(chord: DiatonicTriad | undefined): Pitch[] {
 
 export function App() {
   const [language, setLanguage] = useState<Language>(initialLanguage);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
   const text = TEXT[language];
   const [activeView, setActiveView] = useState<LessonView>("theory");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [keyId, setKeyId] = useState("c-major");
   const [degree, setDegree] = useState<RomanNumeral>("I");
-  const [practiceDegree, setPracticeDegree] = useState<RomanNumeral | null>(null);
+  const [practiceDegree, setPracticeDegree] = useState<RomanNumeral>("I");
+  const [showPianoHints, setShowPianoHints] = useState(true);
   const [selectedPitches, setSelectedPitches] = useState<number[]>([]);
   const [completedDegrees, setCompletedDegrees] = useState<RomanNumeral[]>([]);
   const [feedback, setFeedback] = useState<{ kind: "success" | "hint"; message: string } | null>(null);
@@ -77,6 +89,17 @@ export function App() {
       // The language switch remains usable when browser storage is unavailable.
     }
   }, [language, text.appName, text.lessonTitle]);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (theme === "synth") root.dataset.theme = "synth";
+    else delete root.dataset.theme;
+    try {
+      window.localStorage.setItem("piano-practice-theme", theme);
+    } catch {
+      // The theme switch remains usable when browser storage is unavailable.
+    }
+  }, [theme]);
 
   const playPitch = (pitch: Pitch) => {
     void playback.playPitch(pitch).then((played) => setAudioUnavailable(!played));
@@ -110,7 +133,7 @@ export function App() {
     if (!nextKey) return;
     setKeyId(nextKeyId);
     setDegree("I");
-    setPracticeDegree(null);
+    setPracticeDegree("I");
     setSelectedPitches([]);
     setCompletedDegrees([]);
     setFeedback(null);
@@ -119,11 +142,18 @@ export function App() {
     if (tonicChord) playChord(tonicChord);
   };
 
-  const startPractice = (nextDegree: RomanNumeral) => {
-    setDegree(nextDegree);
+  const choosePracticeChord = (nextDegree: RomanNumeral) => {
+    const nextChord = chords.find((chord) => chord.degree === nextDegree);
+    if (!nextChord) return;
     setPracticeDegree(nextDegree);
     setSelectedPitches([]);
     setFeedback(null);
+    playChord(nextChord);
+  };
+
+  const startPractice = (nextDegree: RomanNumeral) => {
+    setDegree(nextDegree);
+    choosePracticeChord(nextDegree);
     setActiveView("practice");
   };
 
@@ -192,6 +222,16 @@ export function App() {
           >
             <option value="en">English</option>
             <option value="de">Deutsch</option>
+          </select>
+          <label className="visually-hidden" htmlFor="theme-select">{text.theme}</label>
+          <select
+            id="theme-select"
+            className="theme-select"
+            value={theme}
+            onChange={(event) => setTheme(event.target.value as Theme)}
+          >
+            <option value="synth">{text.synthTheme}</option>
+            <option value="classic">{text.classicTheme}</option>
           </select>
         </div>
       </header>
@@ -340,9 +380,6 @@ export function App() {
               aria-pressed={degree === chord.degree}
               onClick={() => {
                 setDegree(chord.degree);
-                setPracticeDegree(null);
-                setSelectedPitches([]);
-                setFeedback(null);
                 playChord(chord);
               }}
             >
@@ -352,7 +389,6 @@ export function App() {
               </span>
               <ChordKeyboardDiagram
                 tones={chord.tones}
-                family={chord.function ?? "dominant"}
                 language={language}
               />
               <span className="chord-quality">{formatQuality(chord.quality, language)}</span>
@@ -410,7 +446,7 @@ export function App() {
         tabIndex={0}
         hidden={activeView !== "practice"}
       >
-        <article className={`practice-panel panel ${practiceDegree ? "is-practicing" : ""}`} aria-labelledby="practice-title">
+        <article className="practice-panel panel is-practicing" aria-labelledby="practice-title">
           <div className="practice-header">
             <div className="practice-icon" aria-hidden="true">⌘</div>
             <div>
@@ -418,11 +454,43 @@ export function App() {
               <h3 id="practice-title">{activePracticeChord ? text.buildPracticeTitle(activePracticeChord.degree, formatKeyName(key, language)) : text.makeChord}</h3>
             </div>
           </div>
+          <fieldset className="practice-chord-picker">
+            <legend className="field-label">{text.practiceChooseChord}</legend>
+            <div className="practice-chord-options">
+              {chords.map((chord) => (
+                <button
+                  className={`practice-chord-choice ${practiceDegree === chord.degree ? "is-selected" : ""} ${completedDegrees.includes(chord.degree) ? "is-complete" : ""}`}
+                  type="button"
+                  key={chord.degree}
+                  aria-pressed={practiceDegree === chord.degree}
+                  aria-label={text.practiceChordOption(
+                    chord.degree,
+                    formatChordSymbol(chord, language),
+                    chord.tones.map((note) => formatNote(note, language)).join(" · "),
+                  )}
+                  onClick={() => choosePracticeChord(chord.degree)}
+                >
+                  <strong>{chord.degree}</strong>
+                  <small>{formatChordSymbol(chord, language)}</small>
+                </button>
+              ))}
+            </div>
+          </fieldset>
           <p className="practice-prompt">
             {activePracticeChord
               ? text.tapThreeKeys(activePracticeChord.degree, 4)
-              : text.auditionOrBuild}
+              : text.makeChord}
           </p>
+          <div className="practice-hints-control">
+            <label className="practice-hints-toggle">
+              <input
+                type="checkbox"
+                checked={showPianoHints}
+                onChange={(event) => setShowPianoHints(event.currentTarget.checked)}
+              />
+              <span>{text.showPianoHints}</span>
+            </label>
+          </div>
           {audioUnavailable && (
             <p className="audio-fallback" role="status" aria-live="polite">
               {text.audioFallback}
@@ -431,8 +499,8 @@ export function App() {
           <PianoKeyboard
             selected={selectedPitches}
             targetPitches={practiceTargetPitches}
+            showPianoHints={showPianoHints}
             disabled={isCorrect}
-            selectable={Boolean(activePracticeChord)}
             language={language}
             onToggle={togglePitch}
             onPlayNote={playPitch}
@@ -452,11 +520,7 @@ export function App() {
                   {isCorrect ? text.practiceAgain : text.clearRetry}
                 </button>
               </>
-            ) : (
-              <button type="button" className="primary-button" onClick={() => setActiveView("chords")}>
-                {text.goToChords}<span aria-hidden="true">→</span>
-              </button>
-            )}
+            ) : null}
           </div>
         </article>
       </section>

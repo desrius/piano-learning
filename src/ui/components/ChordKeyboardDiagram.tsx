@@ -1,6 +1,7 @@
 import type { SpelledPitchClass } from "../../domain/music/types";
 import { chordPitchesAtOctave } from "../../domain/music/major-harmony";
 import { formatNote, type Language } from "../localization";
+import type { CSSProperties } from "react";
 
 const BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
 const FIRST_MIDI = 48; // C3
@@ -8,7 +9,6 @@ const KEY_COUNT = 24; // C3–B4
 
 interface ChordKeyboardDiagramProps {
   readonly tones: readonly SpelledPitchClass[];
-  readonly family: "tonic" | "subdominant" | "dominant";
   readonly language: Language;
 }
 
@@ -23,7 +23,7 @@ function labelForKey(
   return "";
 }
 
-export function ChordKeyboardDiagram({ tones, family, language }: ChordKeyboardDiagramProps) {
+export function ChordKeyboardDiagram({ tones, language }: ChordKeyboardDiagramProps) {
   const chord = { tones: [...tones] };
   const pitchesFromOctaveThree = chordPitchesAtOctave(chord, 3);
   // C-flat is enharmonic to B2, outside this shared diagram range, so display it as C-flat 4.
@@ -63,14 +63,18 @@ export function ChordKeyboardDiagram({ tones, family, language }: ChordKeyboardD
     if (key.root) toneClass = " is-root";
     else if (key.tone) toneClass = " is-chord-tone";
     return (
-      <span className={`chord-diagram-key chord-diagram-key--${color}${toneClass}`} key={key.offset}>
+      <span
+        className={`chord-diagram-key chord-diagram-key--${color}${toneClass}`}
+        key={key.offset}
+        style={{ "--note-color": `var(--pitch-color-${key.pitchClass})` } as CSSProperties}
+      >
         {key.label && <span>{key.label}</span>}
       </span>
     );
   };
 
   return (
-    <span className={`chord-diagram chord-diagram--${family}`} aria-hidden="true">
+    <span className="chord-diagram" aria-hidden="true">
       <span className="chord-diagram-white-row">
         {whiteKeys.map((key) => renderKey(key, "white"))}
       </span>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Pitch, SpelledPitchClass } from "../../domain/music/types";
 import { soundingPitchClass } from "../../domain/music/major-harmony";
 import { formatNote, TEXT, type Language } from "../localization";
@@ -31,6 +31,7 @@ interface PianoKey {
 interface PianoKeyboardProps {
   readonly selected: readonly number[];
   readonly targetPitches?: readonly Pitch[];
+  readonly showPianoHints?: boolean;
   readonly disabled?: boolean;
   readonly selectable?: boolean;
   readonly language?: Language;
@@ -41,6 +42,7 @@ interface PianoKeyboardProps {
 export function PianoKeyboard({
   selected,
   targetPitches = [],
+  showPianoHints = true,
   disabled = false,
   selectable = true,
   language = "en",
@@ -52,15 +54,16 @@ export function PianoKeyboard({
   const lastMidi = 83; // B5
   const scrollElement = useRef<HTMLDivElement>(null);
   const savedScrollLeft = useRef(0);
-  const [scrollMetrics, setScrollMetrics] = useState({ left: 0, max: 0 });
   const keys: PianoKey[] = Array.from({ length: lastMidi - firstMidi + 1 }, (_, offset) => {
     const midi = firstMidi + offset;
     const pitchClass = midi % 12;
     const tone = PITCH_BY_CLASS[pitchClass];
     const octave = Math.floor(midi / 12) - 1;
-    const targetSpelling = targetPitches.find(
-      (pitch) => pitch.octave === octave && soundingPitchClass(pitch) === pitchClass,
-    );
+    const targetSpelling = showPianoHints
+      ? targetPitches.find(
+          (pitch) => pitch.octave === octave && soundingPitchClass(pitch) === pitchClass,
+        )
+      : undefined;
 
     return {
       midi,
@@ -80,50 +83,16 @@ export function PianoKeyboard({
       if (element.scrollLeft !== savedScrollLeft.current) {
         element.scrollLeft = savedScrollLeft.current;
       }
-      setScrollMetrics((current) => {
-        const left = element.scrollLeft;
-        const max = Math.max(0, element.scrollWidth - element.clientWidth);
-        return current.left === left && current.max === max ? current : { left, max };
-      });
     }
   });
 
-  useEffect(() => {
-    const element = scrollElement.current;
-    if (!element) return;
-    const updateScrollMetrics = () => {
-      const left = element.scrollLeft;
-      const max = Math.max(0, element.scrollWidth - element.clientWidth);
-      savedScrollLeft.current = left;
-      setScrollMetrics((current) => current.left === left && current.max === max ? current : { left, max });
-    };
-    const observer = new ResizeObserver(updateScrollMetrics);
-    observer.observe(element);
-    window.addEventListener("resize", updateScrollMetrics);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", updateScrollMetrics);
-    };
-  }, []);
-
   const saveScrollPosition = (element: HTMLDivElement) => {
-    const left = element.scrollLeft;
-    savedScrollLeft.current = left;
-    setScrollMetrics({ left, max: Math.max(0, element.scrollWidth - element.clientWidth) });
-  };
-
-  const moveByOctave = (direction: -1 | 1) => {
-    const element = scrollElement.current;
-    if (!element) return;
-    const octaveWidth = element.scrollWidth / 2;
-    const max = Math.max(0, element.scrollWidth - element.clientWidth);
-    element.scrollLeft = Math.min(max, Math.max(0, element.scrollLeft + direction * octaveWidth));
-    saveScrollPosition(element);
+    savedScrollLeft.current = element.scrollLeft;
   };
 
   const renderKey = (key: PianoKey) => {
     const isSelected = selected.includes(key.midi);
-    const isTarget = targetMidiPitches.has(key.midi);
+    const isTarget = showPianoHints && targetMidiPitches.has(key.midi);
     const classes = [
       "piano-key",
       key.black ? "piano-key--black" : "piano-key--white",
@@ -171,35 +140,17 @@ export function PianoKeyboard({
     return [];
   });
   const keyboardName = `${text.pianoKeyboard}, ${text.octave(4)}–${text.octave(5)}`;
-  let keyboardLegend = text.buildKeyboardLegend;
+  let keyboardLegend: string = text.buildKeyboardLegend;
   if (!selectable) {
     keyboardLegend = text.auditionKeyboardLegend;
   } else if (selected.length > 0) {
     keyboardLegend = text.selectedCount(selected.length);
+  } else if (!showPianoHints) {
+    keyboardLegend = text.buildKeyboardLegendHidden;
   }
 
   return (
     <div className="piano-wrap">
-      <div className="piano-navigation">
-        <button
-          className="piano-range-button"
-          type="button"
-          aria-label={text.moveLowerOctave}
-          disabled={scrollMetrics.left <= 0}
-          onClick={() => moveByOctave(-1)}
-        >
-          <span aria-hidden="true">←</span> {text.lowerOctave}
-        </button>
-        <button
-          className="piano-range-button"
-          type="button"
-          aria-label={text.moveHigherOctave}
-          disabled={scrollMetrics.left >= scrollMetrics.max - 1}
-          onClick={() => moveByOctave(1)}
-        >
-          {text.higherOctave} <span aria-hidden="true">→</span>
-        </button>
-      </div>
       <div
         className="piano-scroll"
         ref={scrollElement}

@@ -1,8 +1,6 @@
 export type NoteLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G";
 export type Accidental = -2 | -1 | 0 | 1 | 2;
 export type KeyMode = "major" | "minor";
-export type PitchClassNumber = number;
-
 export interface SpelledPitchClass {
   letter: NoteLetter;
   accidental: Accidental;
