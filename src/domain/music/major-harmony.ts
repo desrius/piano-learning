@@ -4,6 +4,7 @@ import type {
   HarmonicFunction,
   MusicalKey,
   NoteLetter,
+  Pitch,
   RomanNumeral,
   SpelledPitchClass,
 } from "./types";
@@ -138,6 +139,25 @@ export function soundingPitchClass(note: SpelledPitchClass): number {
   return pitchClass(note);
 }
 
+function midiForNote(note: SpelledPitchClass, octave: number): number {
+  return (octave + 1) * 12 + LETTER_PITCH[note.letter] + note.accidental;
+}
+
+/** Return chord tones in ascending root position, starting with the root octave. */
+export function chordPitchesAtOctave(chord: Pick<Chord, "tones">, rootOctave: number): Pitch[] {
+  let previousMidi = Number.NEGATIVE_INFINITY;
+  return chord.tones.map((tone) => {
+    let octave = rootOctave;
+    let midi = midiForNote(tone, octave);
+    while (midi <= previousMidi) {
+      octave += 1;
+      midi = midiForNote(tone, octave);
+    }
+    previousMidi = midi;
+    return { ...tone, octave, midi };
+  });
+}
+
 export interface TriadAnswerEvaluation {
   correct: boolean;
   missing: SpelledPitchClass[];
@@ -155,6 +175,29 @@ export function evaluateTriadAnswer(
   const extra = selectedPitchClasses.filter((pitch) => !targets.includes(pitch));
   return {
     correct: selectedPitchClasses.length === targets.length && missing.length === 0,
+    missing,
+    extra,
+  };
+}
+
+export interface PitchAnswerEvaluation {
+  correct: boolean;
+  missing: Pitch[];
+  extra: number[];
+}
+
+/** Evaluate an octave-specific root-position answer. */
+export function evaluateChordPitchAnswer(
+  chord: Chord,
+  selectedMidiPitches: number[],
+  rootOctave: number,
+): PitchAnswerEvaluation {
+  const targets = chordPitchesAtOctave(chord, rootOctave);
+  const targetMidis = targets.map((pitch) => pitch.midi!);
+  const missing = targets.filter((pitch) => !selectedMidiPitches.includes(pitch.midi!));
+  const extra = selectedMidiPitches.filter((midi) => !targetMidis.includes(midi));
+  return {
+    correct: selectedMidiPitches.length === targetMidis.length && missing.length === 0,
     missing,
     extra,
   };

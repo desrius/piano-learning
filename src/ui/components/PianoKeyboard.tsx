@@ -1,6 +1,7 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Pitch, SpelledPitchClass } from "../../domain/music/types";
 import { soundingPitchClass } from "../../domain/music/major-harmony";
-import { formatKeyboardPitch, formatNote, TEXT, type Language } from "../localization";
+import { formatNote, TEXT, type Language } from "../localization";
 
 const PITCH_BY_CLASS: SpelledPitchClass[] = [
   { letter: "C", accidental: 0 },
@@ -17,17 +18,9 @@ const PITCH_BY_CLASS: SpelledPitchClass[] = [
   { letter: "B", accidental: 0 },
 ];
 const BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
-const NATURAL_SEMITONES: Record<SpelledPitchClass["letter"], number> = {
-  C: 0,
-  D: 2,
-  E: 4,
-  F: 5,
-  G: 7,
-  A: 9,
-  B: 11,
-};
 
 interface PianoKey {
+  midi: number;
   pitchClass: number;
   tone: SpelledPitchClass;
   octave: number;
@@ -36,22 +29,18 @@ interface PianoKey {
 }
 
 interface PianoKeyboardProps {
-  selected: number[];
-  targets?: number[];
-  targetNotes?: SpelledPitchClass[];
-  startingPitch?: SpelledPitchClass;
-  disabled?: boolean;
-  selectable?: boolean;
-  language?: Language;
-  onToggle: (pitchClass: number) => void;
-  onPlayNote: (pitch: Pitch) => void;
+  readonly selected: readonly number[];
+  readonly targetPitches?: readonly Pitch[];
+  readonly disabled?: boolean;
+  readonly selectable?: boolean;
+  readonly language?: Language;
+  readonly onToggle: (midiPitch: number) => void;
+  readonly onPlayNote: (pitch: Pitch) => void;
 }
 
 export function PianoKeyboard({
   selected,
-  targets = [],
-  targetNotes = [],
-  startingPitch = { letter: "C", accidental: 0 },
+  targetPitches = [],
   disabled = false,
   selectable = true,
   language = "en",
@@ -59,35 +48,82 @@ export function PianoKeyboard({
   onPlayNote,
 }: PianoKeyboardProps) {
   const text = TEXT[language];
-  const startPitchClass = soundingPitchClass(startingPitch);
-  const startMidi = 60 + NATURAL_SEMITONES[startingPitch.letter] + startingPitch.accidental;
-  const keys: PianoKey[] = Array.from({ length: 12 }, (_, offset) => {
-    const absolutePitchClass = startPitchClass + offset;
-    const pitchClass = absolutePitchClass % 12;
-    const tone = offset === 0 ? startingPitch : PITCH_BY_CLASS[pitchClass];
-    const expectedMidi = startMidi + offset;
-    const targetSpelling = targetNotes.find((note) => soundingPitchClass(note) === pitchClass);
-    const label = offset === 0 || targetSpelling
-      ? formatNote(offset === 0 ? startingPitch : targetSpelling!, language)
-      : formatKeyboardPitch(pitchClass, language);
+  const firstMidi = 60; // C4
+  const lastMidi = 83; // B5
+  const scrollElement = useRef<HTMLDivElement>(null);
+  const savedScrollLeft = useRef(0);
+  const [scrollMetrics, setScrollMetrics] = useState({ left: 0, max: 0 });
+  const keys: PianoKey[] = Array.from({ length: lastMidi - firstMidi + 1 }, (_, offset) => {
+    const midi = firstMidi + offset;
+    const pitchClass = midi % 12;
+    const tone = PITCH_BY_CLASS[pitchClass];
+    const octave = Math.floor(midi / 12) - 1;
+    const targetSpelling = targetPitches.find(
+      (pitch) => pitch.octave === octave && soundingPitchClass(pitch) === pitchClass,
+    );
 
     return {
+      midi,
       pitchClass,
       tone,
-      octave: Math.floor((expectedMidi - NATURAL_SEMITONES[tone.letter] - tone.accidental) / 12) - 1,
+      octave,
       black: BLACK_PITCH_CLASSES.has(pitchClass),
-      label,
+      label: targetSpelling ? formatNote(targetSpelling, language) : formatNote(tone, language),
     };
   });
   const whiteKeys = keys.filter((key) => !key.black);
-  const targetPitchClasses = new Set([
-    ...targets,
-    ...targetNotes.map(soundingPitchClass),
-  ]);
+  const targetMidiPitches = new Set(targetPitches.map((pitch) => pitch.midi));
+
+  useLayoutEffect(() => {
+    const element = scrollElement.current;
+    if (element) {
+      if (element.scrollLeft !== savedScrollLeft.current) {
+        element.scrollLeft = savedScrollLeft.current;
+      }
+      setScrollMetrics((current) => {
+        const left = element.scrollLeft;
+        const max = Math.max(0, element.scrollWidth - element.clientWidth);
+        return current.left === left && current.max === max ? current : { left, max };
+      });
+    }
+  });
+
+  useEffect(() => {
+    const element = scrollElement.current;
+    if (!element) return;
+    const updateScrollMetrics = () => {
+      const left = element.scrollLeft;
+      const max = Math.max(0, element.scrollWidth - element.clientWidth);
+      savedScrollLeft.current = left;
+      setScrollMetrics((current) => current.left === left && current.max === max ? current : { left, max });
+    };
+    const observer = new ResizeObserver(updateScrollMetrics);
+    observer.observe(element);
+    window.addEventListener("resize", updateScrollMetrics);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateScrollMetrics);
+    };
+  }, []);
+
+  const saveScrollPosition = (element: HTMLDivElement) => {
+    const left = element.scrollLeft;
+    savedScrollLeft.current = left;
+    setScrollMetrics({ left, max: Math.max(0, element.scrollWidth - element.clientWidth) });
+  };
+
+  const moveByOctave = (direction: -1 | 1) => {
+    const element = scrollElement.current;
+    if (!element) return;
+    const octaveWidth = element.scrollWidth / 2;
+    const max = Math.max(0, element.scrollWidth - element.clientWidth);
+    element.scrollLeft = Math.min(max, Math.max(0, element.scrollLeft + direction * octaveWidth));
+    saveScrollPosition(element);
+  };
 
   const renderKey = (key: PianoKey) => {
-    const isSelected = selected.includes(key.pitchClass);
-    const isTarget = targetPitchClasses.has(key.pitchClass);
+    const isSelected = selected.includes(key.midi);
+    const isTarget = targetMidiPitches.has(key.midi);
     const classes = [
       "piano-key",
       key.black ? "piano-key--black" : "piano-key--white",
@@ -96,21 +132,29 @@ export function PianoKeyboard({
     ]
       .filter(Boolean)
       .join(" ");
+    const keyLabel = [
+      `${key.label}${key.octave}`,
+      isTarget ? text.targetChord : "",
+      selectable ? text.selectNote : text.playNote,
+    ]
+      .filter(Boolean)
+      .join(", ");
 
     return (
       <button
-        key={`${key.pitchClass}-${key.octave}`}
+        key={key.midi}
         type="button"
         className={classes}
-        aria-label={`${key.label}, ${text.octave(key.octave)}${isTarget ? `, ${text.targetChord}` : ""}, ${selectable ? text.selectNote : text.playNote}`}
+        aria-label={keyLabel}
         aria-pressed={selectable ? isSelected : undefined}
         disabled={disabled}
         onClick={() => {
-          onPlayNote({ ...key.tone, octave: key.octave });
-          if (selectable) onToggle(key.pitchClass);
+          onPlayNote({ ...key.tone, octave: key.octave, midi: key.midi });
+          if (selectable) onToggle(key.midi);
         }}
       >
-        <span>{key.label}</span>
+        <span className="piano-key-note">{key.label}</span>
+        <small>{key.octave}</small>
       </button>
     );
   };
@@ -121,33 +165,62 @@ export function PianoKeyboard({
       return [{
         key,
         left: whiteKeysBefore * 100 / whiteKeys.length,
-        atStart: whiteKeysBefore === 0,
       }];
     }
     whiteKeysBefore += 1;
     return [];
   });
-  const lastOctave = Math.max(...keys.map((key) => key.octave));
-  const keyboardName = `${text.pianoKeyboard}, ${formatNote(startingPitch, language)} ${text.octave(4)}–${text.octave(lastOctave)}`;
+  const keyboardName = `${text.pianoKeyboard}, ${text.octave(4)}–${text.octave(5)}`;
+  let keyboardLegend = text.buildKeyboardLegend;
+  if (!selectable) {
+    keyboardLegend = text.auditionKeyboardLegend;
+  } else if (selected.length > 0) {
+    keyboardLegend = text.selectedCount(selected.length);
+  }
 
   return (
     <div className="piano-wrap">
-      <div className="piano" role="group" aria-label={keyboardName}>
-        <div className="white-key-row">{whiteKeys.map(renderKey)}</div>
-        {positionedBlackKeys.map(({ key, left, atStart }) => (
-          <div
-            className={`black-key-position${atStart ? " is-at-start" : ""}`}
-            key={`${key.pitchClass}-${key.octave}`}
-            style={{ left: `${left}%` }}
-          >
-            {renderKey(key)}
-          </div>
-        ))}
+      <div className="piano-navigation">
+        <button
+          className="piano-range-button"
+          type="button"
+          aria-label={text.moveLowerOctave}
+          disabled={scrollMetrics.left <= 0}
+          onClick={() => moveByOctave(-1)}
+        >
+          <span aria-hidden="true">←</span> {text.lowerOctave}
+        </button>
+        <button
+          className="piano-range-button"
+          type="button"
+          aria-label={text.moveHigherOctave}
+          disabled={scrollMetrics.left >= scrollMetrics.max - 1}
+          onClick={() => moveByOctave(1)}
+        >
+          {text.higherOctave} <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      <div
+        className="piano-scroll"
+        ref={scrollElement}
+        onScroll={(event) => saveScrollPosition(event.currentTarget)}
+      >
+        <fieldset className="piano">
+          <legend className="visually-hidden">{keyboardName}</legend>
+          <div className="white-key-row">{whiteKeys.map(renderKey)}</div>
+          {positionedBlackKeys.map(({ key, left }) => (
+            <div
+              className="black-key-position"
+              key={key.midi}
+              style={{ left: `${left}%` }}
+            >
+              {renderKey(key)}
+            </div>
+          ))}
+        </fieldset>
       </div>
       <div className="keyboard-legend" aria-live="polite">
-        {selectable
-          ? selected.length ? text.selectedCount(selected.length) : text.buildKeyboardLegend
-          : text.auditionKeyboardLegend}
+        {keyboardLegend}
       </div>
     </div>
   );

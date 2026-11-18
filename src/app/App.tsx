@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getKeyById, getSignatureForKey, MUSICAL_KEYS } from "../domain/music/key-signatures";
 import {
-  evaluateTriadAnswer,
+  chordPitchesAtOctave,
+  evaluateChordPitchAnswer,
   getDiatonicTriads,
   getMajorScale,
-  soundingPitchClass,
   type DiatonicTriad,
 } from "../domain/music/major-harmony";
 import type { Pitch, RomanNumeral } from "../domain/music/types";
@@ -21,13 +21,18 @@ import {
 } from "../ui/localization";
 import { playback } from "./dependencies";
 import { PianoKeyboard } from "../ui/components/PianoKeyboard";
+import { ChordKeyboardDiagram } from "../ui/components/ChordKeyboardDiagram";
 import { KnowledgeCheck } from "../features/key-foundations/KnowledgeCheck";
+import { CircleOfFifths } from "../features/key-foundations/CircleOfFifths";
 
 const KEY_ORDER = [
   "c-major", "g-major", "d-major", "a-major", "e-major", "b-major", "f-sharp-major", "c-sharp-major",
   "f-major", "b-flat-major", "e-flat-major", "a-flat-major", "d-flat-major", "g-flat-major", "c-flat-major",
 ];
 const MAJOR_KEYS = KEY_ORDER.map((id) => getKeyById(id)!).filter((key) => key.mode === "major");
+const LESSON_VIEWS = ["theory", "chords", "practice", "review"] as const;
+type LessonView = (typeof LESSON_VIEWS)[number];
+
 function initialLanguage(): Language {
   try {
     return window.localStorage.getItem("piano-practice-language") === "de" ? "de" : "en";
@@ -45,9 +50,15 @@ function relatedMinor(key: NonNullable<ReturnType<typeof getKeyById>>, mode: "ma
   );
 }
 
+function chordTargetPitches(chord: DiatonicTriad | undefined): Pitch[] {
+  return chord ? chordPitchesAtOctave(chord, 4) : [];
+}
+
 export function App() {
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const text = TEXT[language];
+  const [activeView, setActiveView] = useState<LessonView>("theory");
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [keyId, setKeyId] = useState("c-major");
   const [degree, setDegree] = useState<RomanNumeral>("I");
   const [practiceDegree, setPracticeDegree] = useState<RomanNumeral | null>(null);
@@ -83,6 +94,7 @@ export function App() {
   const activePracticeChord = practiceDegree
     ? chords.find((chord) => chord.degree === practiceDegree)
     : undefined;
+  const practiceTargetPitches = chordTargetPitches(activePracticeChord);
   const relativeMinor = MUSICAL_KEYS.find(
     (candidate) => candidate.mode === "minor" && candidate.signatureId === key.signatureId,
   );
@@ -112,20 +124,21 @@ export function App() {
     setPracticeDegree(nextDegree);
     setSelectedPitches([]);
     setFeedback(null);
+    setActiveView("practice");
   };
 
-  const togglePitch = (pitchClass: number) => {
+  const togglePitch = (midiPitch: number) => {
     setSelectedPitches((current) =>
-      current.includes(pitchClass)
-        ? current.filter((value) => value !== pitchClass)
-        : [...current, pitchClass].sort((a, b) => a - b),
+      current.includes(midiPitch)
+        ? current.filter((value) => value !== midiPitch)
+        : [...current, midiPitch].sort((a, b) => a - b),
     );
     setFeedback(null);
   };
 
   const checkChord = () => {
     if (!activePracticeChord) return;
-    const result = evaluateTriadAnswer(activePracticeChord, selectedPitches);
+    const result = evaluateChordPitchAnswer(activePracticeChord, selectedPitches, 4);
 
     if (result.correct) {
       setCompletedDegrees((current) =>
@@ -145,8 +158,10 @@ export function App() {
       return;
     }
 
-    const missing = result.missing.map((note) => formatNote(note, language));
-    const extra = result.extra.map((pitchClass) => formatKeyboardPitch(pitchClass, language));
+    const missing = result.missing.map((pitch) => `${formatNote(pitch, language)}${pitch.octave}`);
+    const extra = result.extra.map((midiPitch) =>
+      `${formatKeyboardPitch(midiPitch % 12, language)}${Math.floor(midiPitch / 12) - 1}`,
+    );
     const clues = [
       missing.length ? text.addNotes(missing.join(text.listConjunction)) : text.allNotesPresent,
       extra.length ? text.removeNotes(extra.join(text.listConjunction)) : "",
@@ -193,6 +208,59 @@ export function App() {
         </div>
       </section>
 
+      <div
+        className="lesson-tabs"
+        role="tablist"
+        aria-label={text.lessonSections}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          const currentIndex = LESSON_VIEWS.indexOf(activeView);
+          let nextIndex: number;
+          if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % LESSON_VIEWS.length;
+          else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + LESSON_VIEWS.length) % LESSON_VIEWS.length;
+          else if (event.key === "Home") nextIndex = 0;
+          else if (event.key === "End") nextIndex = LESSON_VIEWS.length - 1;
+          else return;
+          event.preventDefault();
+          setActiveView(LESSON_VIEWS[nextIndex]);
+          tabRefs.current[nextIndex]?.focus();
+        }}
+      >
+        {LESSON_VIEWS.map((view, index) => {
+          const label = {
+            theory: text.theoryTab,
+            chords: text.chordsTab,
+            practice: text.practiceTab,
+            review: text.reviewTab,
+          }[view];
+          return (
+            <button
+              className={`lesson-tab ${activeView === view ? "is-active" : ""}`}
+              id={`${view}-tab`}
+              type="button"
+              role="tab"
+              aria-selected={activeView === view}
+              aria-controls={`${view}-panel`}
+              tabIndex={activeView === view ? 0 : -1}
+              key={view}
+              ref={(element) => { tabRefs.current[index] = element; }}
+              onClick={() => setActiveView(view)}
+            >
+              <span className="lesson-tab-number" aria-hidden="true">{index + 1}</span>
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <section
+        className="lesson-page"
+        id="theory-panel"
+        role="tabpanel"
+        aria-labelledby="theory-tab"
+        tabIndex={0}
+        hidden={activeView !== "theory"}
+      >
       <section className="key-panel panel" aria-labelledby="key-context-title">
         <div className="key-select-area">
           <label className="field-label" htmlFor="key-select">{text.chooseKey}</label>
@@ -243,11 +311,22 @@ export function App() {
         </div>
       </section>
 
+      <CircleOfFifths keyContext={key} language={language} onSelectKey={changeKey} />
+      </section>
+
+      <section
+        className="lesson-page"
+        id="chords-panel"
+        role="tabpanel"
+        aria-labelledby="chords-tab"
+        tabIndex={0}
+        hidden={activeView !== "chords"}
+      >
       <section className="chord-section" aria-labelledby="chord-section-title">
         <div className="section-heading">
           <div>
             <p className="eyebrow">{text.chordSectionEyebrow}</p>
-            <h2 id="chord-section-title">{text.exploreChords}</h2>
+            <h2 id="chord-section-title">{text.chordsInKey(formatKeyName(key, language))}</h2>
           </div>
           <p>{text.chordTapHint}</p>
         </div>
@@ -267,8 +346,15 @@ export function App() {
                 playChord(chord);
               }}
             >
-              <span className="chord-degree">{chord.degree}</span>
-              <span className="chord-symbol">{formatChordSymbol(chord, language)}</span>
+              <span className="chord-card-heading">
+                <span className="chord-degree">{chord.degree}</span>
+                <span className="chord-symbol">{formatChordSymbol(chord, language)}</span>
+              </span>
+              <ChordKeyboardDiagram
+                tones={chord.tones}
+                family={chord.function ?? "dominant"}
+                language={language}
+              />
               <span className="chord-quality">{formatQuality(chord.quality, language)}</span>
               <span className="chord-notes">{chord.tones.map((note) => formatNote(note, language)).join(" · ")}</span>
               <span className="chord-function">{formatFunctionName(chord, language)}</span>
@@ -277,8 +363,7 @@ export function App() {
         </div>
       </section>
 
-      <section className="learning-row" aria-label={text.selectedChordAndPractice}>
-        <article className="chord-detail panel" aria-labelledby="selected-chord-title">
+      <article className="chord-detail chord-detail-standalone panel" aria-labelledby="selected-chord-title">
           <div className="detail-topline">
             <span className="detail-kicker">{text.scaleDegree} {selectedChord.scaleDegree}</span>
             <button
@@ -302,7 +387,29 @@ export function App() {
             {text.buildOnPiano(selectedChord.degree)} <span aria-hidden="true">→</span>
           </button>
         </article>
+      <section className="function-summary" aria-labelledby="function-title">
+        <div>
+          <p className="eyebrow">{text.threeFamiliesEyebrow}</p>
+          <h2 id="function-title">{text.threeFamilies}</h2>
+          <p>{text.familiesIntro}</p>
+        </div>
+        <div className="family-list">
+          <div className="family-item family-tonic"><span>T</span><p><strong>{text.tonic}</strong><small>I <i>↔</i> vi</small></p></div>
+          <div className="family-item family-subdominant"><span>S</span><p><strong>{text.subdominant}</strong><small>IV <i>↔</i> ii</small></p></div>
+          <div className="family-item family-dominant"><span>D</span><p><strong>{text.dominant}</strong><small>V <i>↔</i> iii <b>·</b> vii°</small></p></div>
+        </div>
+        <p className="family-footnote">{text.familyFootnote}</p>
+      </section>
+      </section>
 
+      <section
+        className="lesson-page"
+        id="practice-panel"
+        role="tabpanel"
+        aria-labelledby="practice-tab"
+        tabIndex={0}
+        hidden={activeView !== "practice"}
+      >
         <article className={`practice-panel panel ${practiceDegree ? "is-practicing" : ""}`} aria-labelledby="practice-title">
           <div className="practice-header">
             <div className="practice-icon" aria-hidden="true">⌘</div>
@@ -313,7 +420,7 @@ export function App() {
           </div>
           <p className="practice-prompt">
             {activePracticeChord
-              ? text.tapThreeKeys(activePracticeChord.degree)
+              ? text.tapThreeKeys(activePracticeChord.degree, 4)
               : text.auditionOrBuild}
           </p>
           {audioUnavailable && (
@@ -323,9 +430,7 @@ export function App() {
           )}
           <PianoKeyboard
             selected={selectedPitches}
-            targets={activePracticeChord?.tones.map(soundingPitchClass) ?? []}
-            targetNotes={activePracticeChord?.tones ?? []}
-            startingPitch={activePracticeChord?.root}
+            targetPitches={practiceTargetPitches}
             disabled={isCorrect}
             selectable={Boolean(activePracticeChord)}
             language={language}
@@ -348,26 +453,22 @@ export function App() {
                 </button>
               </>
             ) : (
-              <span className="practice-nudge">{text.startWithTonic}</span>
+              <button type="button" className="primary-button" onClick={() => setActiveView("chords")}>
+                {text.goToChords}<span aria-hidden="true">→</span>
+              </button>
             )}
           </div>
         </article>
       </section>
 
-      <section className="function-summary" aria-labelledby="function-title">
-        <div>
-          <p className="eyebrow">{text.threeFamiliesEyebrow}</p>
-          <h2 id="function-title">{text.threeFamilies}</h2>
-          <p>{text.familiesIntro}</p>
-        </div>
-        <div className="family-list">
-          <div className="family-item family-tonic"><span>T</span><p><strong>{text.tonic}</strong><small>I <i>↔</i> vi</small></p></div>
-          <div className="family-item family-subdominant"><span>S</span><p><strong>{text.subdominant}</strong><small>IV <i>↔</i> ii</small></p></div>
-          <div className="family-item family-dominant"><span>D</span><p><strong>{text.dominant}</strong><small>V <i>↔</i> iii <b>·</b> vii°</small></p></div>
-        </div>
-        <p className="family-footnote">{text.familyFootnote}</p>
-      </section>
-
+      <section
+        className="lesson-page"
+        id="review-panel"
+        role="tabpanel"
+        aria-labelledby="review-tab"
+        tabIndex={0}
+        hidden={activeView !== "review"}
+      >
       {knowledgeCheckOpen ? (
         <KnowledgeCheck
           key={keyId}
@@ -390,10 +491,11 @@ export function App() {
           </button>
         </section>
       )}
+      </section>
 
       <footer className="lesson-footer">
         <span>{text.lesson.toUpperCase()}</span><span>{text.footerPrompt}</span>
-        <button type="button" onClick={() => changeKey("c-major")}>{text.resetLesson}</button>
+        <button type="button" onClick={() => { changeKey("c-major"); setActiveView("theory"); }}>{text.resetLesson}</button>
       </footer>
     </main>
   );
