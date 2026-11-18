@@ -1,0 +1,28 @@
+# Piano learning website
+
+This workspace contains the initial product and architecture notes for a browser-based piano learning site. The recommendation is to build the first version with **TypeScript and browser audio APIs**, keep lesson content data-driven, and treat note input, playback, notation, and exercise behavior as replaceable adapters.
+
+## Documents
+
+- [Technology decision](./technology.md) — languages, browser APIs, and a practical first stack.
+- [Architecture](./architecture.md) — boundaries, data model, and how features can be added without reshaping the core.
+- [Music learning scope](./music-scope.md) — a coverage map of piano and foundational music skills, each tied to practice.
+- [Product patterns](./product-patterns.md) — patterns visible in existing learning products and what to borrow.
+- [Key foundations theory](./docs/music-theory/key-foundations.md) — key signatures, key relationships, and T/S/D harmony.
+- [Learning design and mobile UX](./docs/learning-design-and-mobile-ux.md) — evidence-informed practice patterns and responsive musical input guidance.
+- [Architecture decisions](./docs/architecture-decisions.md) — domain boundaries, contracts, and source structure.
+- [Agent instructions](./AGENTS.md) — shared guidance for coding agents. GitHub Copilot also loads [repository-wide Copilot instructions](./.github/copilot-instructions.md).
+
+## First interactive lesson
+
+The first lesson is **The chords inside a key**. Learners can choose from the 15 conventional major-key spellings, inspect the signature and major scale, compare the relative minor and same-tonic parallel minor, explore and hear all seven diatonic triads (`I`, `ii`, `iii`, `IV`, `V`, `vi`, `vii°`), and build each chord on a root-position on-screen piano with specific retry feedback. The keyboard starts from the target chord's root so its third and fifth are available above it. A knowledge check reviews all seven chord spellings, T/S/D chord families, signature counts and altered notes, and key relationships. Chord cards, musical answer choices, and piano keys play when selected, and the lesson reports when browser/device audio cannot start. English and German are available from the language selector, and the choice is remembered in the browser. Sound is generated locally with the browser Web Audio API.
+
+Run the app locally with `npm run dev`, then open the local address printed by Vite. No account or MIDI keyboard is needed.
+
+## Suggested first release
+
+Build on the working browser piano and first harmony lesson with a few short lessons, a metronome, note/rhythm exercises, and a small set of public-domain or original pieces. Add MIDI keyboard input early if the target browsers support it; offer on-screen keyboard input everywhere. Add microphone recognition as an optional experiment after the lesson loop is useful without it.
+
+## Source foundation
+
+The TypeScript source is under [`src/`](./src/). It includes framework-independent music and learning contracts, major-scale and diatonic-triad calculations, the conventional key-signature catalog, a versioned key-foundations lesson catalog, a Web Audio playback adapter, and the interactive React lesson. UI-specific agent guidance lives in [`.github/instructions/ui-ux.instructions.md`](./.github/instructions/ui-ux.instructions.md).

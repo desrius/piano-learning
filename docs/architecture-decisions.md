@@ -1,0 +1,117 @@
+# Architecture decisions
+
+This is the working architecture for the piano-learning site. It keeps the first version small while making theory, exercises, input methods, and presentation reusable.
+
+## Decisions
+
+### 1. Keep the music domain framework-independent
+
+Pitch spelling, keys, scales, intervals, chords, and function relationships are plain serializable TypeScript values. Domain calculations do not import React, the DOM, MIDI, audio, or a notation renderer. This keeps spelling and correctness testable later and lets the same theory serve multiple activities.
+
+### 2. Separate sounding pitch from written spelling
+
+Represent a pitch class with both its letter/accidental spelling and its sounding pitch class where needed. Enharmonic spellings such as C-sharp and D-flat may share sound but are not interchangeable in notation or key reasoning.
+
+### 3. Model key relationships explicitly
+
+Relative-key, same-tonic parallel-key, enharmonic-key, and functional-parallel-chord relationships are different domain relations. Store or return a relation kind rather than a generic “parallel” link.
+
+### 4. Keep lessons and activities data-driven
+
+Definitions have stable IDs and versions. Lessons reference skills and activity definitions; authored prompts and targets remain separate from learner attempts. The same target can be practiced through keyboard, notation, listening, or multiple-choice response modes.
+
+### 5. Exercise runtime consumes normalized responses
+
+Input adapters convert touch, computer-keyboard, Web MIDI, or future inputs into normalized learner actions. An exercise evaluates domain actions using an explicit objective and scoring policy; it does not depend on device messages or DOM events.
+
+### 6. Treat playback as a core musical output, behind an adapter
+
+Note and chord interactions should have an audible result, with replay available for musical targets. The playback port reports whether sound started so presentation can offer an accessible fallback when browser audio is unavailable or blocked. Keep synthesis, browser audio objects, and any future samples inside the audio adapter.
+
+### 7. Keep input adapters optional
+
+On-screen note/keyboard interaction and browser audio are available first. Web MIDI is an optional input adapter. Microphone pitch recognition, accounts, remote sync, and heavy audio analysis remain later capabilities behind interfaces if/when they are justified.
+
+### 8. Build feature slices on shared domain contracts
+
+Start with key foundations, but do not hard-code key theory into shared UI or exercise plumbing. Later skills (rhythm, reading, chords, songs) can add feature modules that reuse domain contracts, exercise lifecycle, and presentation components.
+
+### 9. Keep localization in the presentation layer
+
+Keep canonical note spelling, accidentals, key IDs, and calculations locale-neutral. The presentation layer owns translated copy and language-specific display names such as German B-flat (`B`) and natural B (`H`). Persist the learner's language preference without changing authored content or domain values.
+
+## Proposed source structure
+
+```text
+src/
+  app/                       # application composition and routes
+  domain/
+    music/                   # pitch, key, scale, interval, chord, function models
+    learning/                # skills, activities, lessons, attempts, progress models
+  features/
+    key-foundations/         # key content, use cases, exercise definitions
+      catalog.ts             # versioned skills, lessons, and activities
+      knowledge-check.ts     # stable question IDs and generated answer sets
+      KnowledgeCheck.tsx     # localized question flow and learner feedback
+  adapters/
+    content/                 # load/version/validate authored content
+    progress/                 # local progress persistence
+    audio/                    # Web Audio playback
+    input/                    # touch/keyboard/MIDI normalization
+    notation/                 # notation rendering boundary
+  ui/
+    components/               # key picker, staff, piano, prompt, feedback
+    localization.ts           # interface copy and localized musical display labels
+    styles/                   # tokens and responsive rules
+```
+
+Feature code may depend on domain interfaces and adapters through explicit ports. Domain code must not depend on feature, app, or UI folders. UI renders state and dispatches learner actions; it does not decide musical correctness.
+
+## Core contracts
+
+The initial interfaces live in `src/domain` and `src/adapters`. These are intentionally small and should grow only as a real feature needs more detail:
+
+- `SpelledPitchClass`: note letter plus accidental; `Pitch`: spelling plus optional octave/sounding MIDI number.
+- `MusicalKey`: tonic spelling plus major/minor mode; `KeySignature`: signature accidental count and explicit accidental set.
+- `KeyRelationship`: a typed relationship between keys (`relative`, `parallel`, `enharmonic`).
+- `Chord`: spelled root, quality, ordered chord tones, scale degree, and optional harmonic function.
+- `SkillDefinition`: stable ID, prerequisites, objective, and supported evidence/activity types.
+- `ActivityDefinition`: stable ID/version, objective, content target, prompt mode, response mode, and scoring dimensions.
+- `LearnerAction`: normalized answer such as note selected, pitch played, chord submitted, or choice made, with monotonic session time and source.
+- `AttemptResult`: correctness by dimension, feedback/hints, and timestamp. Store it separately from authored lessons.
+- `PlaybackPort`: plays serializable pitch/chord values and reports whether playback started so the UI can present a fallback.
+- `ContentRepository` and `ProgressRepository`: ports for authored activity and learner history; initial persistence can be local.
+
+`KeyContext` is the current learner-selected key for an activity. Changing it should create a new exercise context or explicit transposition action; do not mutate authored targets invisibly.
+
+## Exercise lifecycle
+
+Use a small lifecycle for interactive activities:
+
+```ts
+interface ExerciseRuntime<TState, TAction, TResult> {
+  start(context: ExerciseContext): TState;
+  handle(state: TState, action: TAction): TState;
+  finish(state: TState): TResult;
+}
+```
+
+Scoring is objective-specific. A signature identification task may score key spelling and accidental count; a chord performance may score notes, timing, and function. Keep these dimensions separate for targeted feedback.
+
+## Initial implementation boundary
+
+The first key-foundations slice now includes framework-independent major-scale and diatonic-triad calculations, a data-driven activity target for all seven triads, an accessible responsive lesson UI, and a small Web Audio playback adapter that produces piano-like synthesized notes/chords and reports playback availability. The lesson does not require an account or external sound dependency. It still does not choose a backend, account model, or notation library.
+
+### First lesson interaction
+
+The first lesson connects a selected major-key spelling to its key signature, scale notes, relative minor, same-tonic parallel minor, and all seven diatonic triads. The interface supports English and German, remembers the selected language in browser storage, and formats German note names using B for B-flat, H for natural B, Es for E-flat, and As for A-flat. Changing keys previews that key's tonic triad. Chord inspection and chord-building practice share the same domain-calculated target. While building a chord, the one-octave keyboard begins on the target root so the learner can form the root-position voicing in ascending order; inversions are reserved for later content. The on-screen keyboard sounds notes while auditioning or selecting pitches; chord-card selection and the explicit Listen control play the selected triad. Web Audio playback is an adapter, starts only after a learner action, and reports unavailable playback for visible UI fallback. A separate knowledge check covers all seven chord note sets, their T/S/D family memberships, a major-scale degree, the selected key's signature count and changed notes, and relative-versus-same-tonic key relationships. It gives answer explanations, a score, and a retry. Learner completion currently lives in in-memory UI state for the open page and is not durable progress tracking.
+
+The first key catalog contains the 15 conventional major-key spellings and their relative minors (30 key entries). Same-tonic parallel pairs are included when the parallel spelling has a conventional signature of seven or fewer accidentals. More theoretical signatures can be added later; enharmonic alternatives are explicit rather than silently respelled.
+
+## Later decisions to revisit with evidence
+
+- Whether React/Vite remains the best UI shell once the first interactive route is designed.
+- Whether authored content is TypeScript, JSON, or a validated combination.
+- Which notation renderer and piano sound library meet accessibility, licensing, and performance needs.
+- Which local progress store is appropriate for the first browser implementation.
+- How key spelling should be localized for German note names (`H`/`B`) without changing canonical domain IDs.
