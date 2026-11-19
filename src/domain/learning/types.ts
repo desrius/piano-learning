@@ -16,7 +16,8 @@ export type ResponseMode =
   | "note-entry"
   | "keyboard"
   | "chord-builder"
-  | "audio-choice";
+  | "audio-choice"
+  | "mixed";
 
 export type ScoringDimension =
   | "key-spelling"

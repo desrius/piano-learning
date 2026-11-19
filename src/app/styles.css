@@ -264,6 +264,8 @@ h2 { margin: 0; font-size: 1.42rem; letter-spacing: -.05em; }
 .knowledge-question { margin-bottom: .8rem; }
 .knowledge-question .field-label { margin-bottom: .35rem; }
 .knowledge-question h3 { margin: 0; font-size: 1.12rem; line-height: 1.35; letter-spacing: -.025em; }
+.knowledge-practice-work { margin-top: .75rem; }
+.knowledge-practice-work .piano-wrap { margin-top: 0; }
 .knowledge-listen { margin-top: .65rem; }
 .knowledge-select-hint { margin: .4rem 0 0; color: #89928b; font-size: .72rem; }
 .knowledge-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }

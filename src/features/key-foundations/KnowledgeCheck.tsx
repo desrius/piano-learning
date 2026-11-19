@@ -1,10 +1,15 @@
 import { useMemo, useState } from "react";
 import { getSignatureForKey } from "../../domain/music/key-signatures";
-import { getDiatonicTriads, type DiatonicTriad } from "../../domain/music/major-harmony";
+import {
+  evaluateChordPitchAnswer,
+  getDiatonicTriads,
+  type DiatonicTriad,
+} from "../../domain/music/major-harmony";
 import type { MusicalKey, Pitch } from "../../domain/music/types";
 import {
   formatChordSymbol,
   formatKeyName,
+  formatKeyboardPitch,
   formatNote,
   formatQuality,
   formatSignatureCount,
@@ -12,6 +17,7 @@ import {
   type Language,
 } from "../../ui/localization";
 import { createKnowledgeCheck, type KnowledgeCheckQuestion } from "./knowledge-check";
+import { PianoKeyboard } from "../../ui/components/PianoKeyboard";
 
 interface KnowledgeCheckProps {
   keyContext: MusicalKey;
@@ -36,6 +42,7 @@ function pitchId(note: { letter: string; accidental: number }): string {
 
 function selectedAnswerIsCorrect(question: KnowledgeCheckQuestion, selected: string[]): boolean {
   if (question.kind === "chord-notes") return selected[0] === question.chord.degree;
+  if (question.kind === "chord-build") return false;
   if (question.kind === "chord-family") {
     return selected.length === question.answer.length &&
       question.answer.every((degree) => selected.includes(degree));
@@ -44,7 +51,8 @@ function selectedAnswerIsCorrect(question: KnowledgeCheckQuestion, selected: str
   if (question.kind === "signature-notes") return selected[0] === question.key.id;
   if (question.kind === "relative-minor") return selected[0] === question.answer.id;
   if (question.kind === "scale-degree-note") return selected[0] === pitchId(question.answer);
-  return selected[0] === question.answer;
+  if (question.kind === "key-relationship") return selected[0] === question.answer;
+  return false;
 }
 
 export function KnowledgeCheck({
@@ -56,13 +64,21 @@ export function KnowledgeCheck({
   onPlayPitch,
 }: KnowledgeCheckProps) {
   const text = TEXT[language];
-  const questions = useMemo(() => createKnowledgeCheck(keyContext), [keyContext]);
+  const [runId, setRunId] = useState(0);
+  const questions = useMemo(() => createKnowledgeCheck(keyContext), [keyContext, runId]);
   const chords = useMemo(() => getDiatonicTriads(keyContext), [keyContext]);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [answerCorrect, setAnswerCorrect] = useState<boolean | null>(null);
   const [score, setScore] = useState(0);
   const [finished, setFinished] = useState(false);
+  const [selectedPitches, setSelectedPitches] = useState<number[]>([]);
+  const [scalePosition, setScalePosition] = useState(0);
+  const [lastScalePitch, setLastScalePitch] = useState<number | null>(null);
+  const [practiceFeedback, setPracticeFeedback] = useState<{
+    kind: "success" | "hint";
+    message: string;
+  } | null>(null);
   const question = questions[questionIndex];
 
   const choose = (optionId: string, multiple: boolean) => {
@@ -90,6 +106,10 @@ export function KnowledgeCheck({
           : text.dominantFamily;
       return text.quizFamilyExplanation(family, current.answer.join(" · "));
     }
+    if (current.kind === "chord-build") {
+      const notes = current.chord.tones.map((note) => formatNote(note, language)).join(" · ");
+      return text.quizBuildChordExplanation(current.chord.degree, formatKeyName(current.key, language), notes);
+    }
     if (current.kind === "signature-count") {
       return text.quizSignatureCountExplanation(formatSignatureCount(current.answer, language));
     }
@@ -108,13 +128,84 @@ export function KnowledgeCheck({
         current.scaleMode,
       );
     }
-    return text.quizRelationshipExplanation;
+    if (current.kind === "scale-play") {
+      return text.quizScalePlayExplanation(formatKeyName(current.key, language), current.scaleMode);
+    }
+    return text.quizRelationshipPairExplanation(
+      formatKeyName(current.key, language),
+      formatKeyName(current.relatedKey, language),
+      current.answer,
+    );
   };
 
   const checkAnswer = () => {
     const correct = selectedAnswerIsCorrect(question, selected);
     setAnswerCorrect(correct);
     if (correct) setScore((current) => current + 1);
+  };
+
+  const checkChordBuild = () => {
+    if (question.kind !== "chord-build") return;
+    const result = evaluateChordPitchAnswer(question.chord, selectedPitches, 4);
+    if (result.correct) {
+      setAnswerCorrect(true);
+      setScore((current) => current + 1);
+      onPlayChord(question.chord);
+      return;
+    }
+
+    const missing = result.missing.map((pitch) => `${formatNote(pitch, language)}${pitch.octave}`);
+    const extra = result.extra.map((midi) => `${formatKeyboardPitch(midi % 12, language)}${Math.floor(midi / 12) - 1}`);
+    const clues = [
+      missing.length ? text.addNotes(missing.join(text.listConjunction)) : text.allNotesPresent,
+      extra.length ? text.removeNotes(extra.join(text.listConjunction)) : "",
+    ].filter(Boolean).join(" ");
+    setPracticeFeedback({ kind: "hint", message: `${clues} ${text.triadHint}` });
+  };
+
+  const handlePracticePitch = (midiPitch: number) => {
+    if (question.kind === "chord-build") {
+      setSelectedPitches((current) => current.includes(midiPitch)
+        ? current.filter((pitch) => pitch !== midiPitch)
+        : [...current, midiPitch].sort((first, second) => first - second));
+      setPracticeFeedback(null);
+      return;
+    }
+    if (question.kind !== "scale-play") return;
+
+    setLastScalePitch(midiPitch);
+    const expectedPitch = question.pitches[scalePosition];
+    if (!expectedPitch) return;
+    if (expectedPitch.midi === midiPitch) {
+      const nextPitch = question.pitches[scalePosition + 1];
+      setScalePosition((position) => position + 1);
+      if (!nextPitch) {
+        setAnswerCorrect(true);
+        setScore((current) => current + 1);
+        setPracticeFeedback(null);
+        return;
+      }
+      setPracticeFeedback({
+        kind: "success",
+        message: text.scaleCorrectFeedback(
+          `${formatNote(expectedPitch, language)}${expectedPitch.octave}`,
+          `${formatNote(nextPitch, language)}${nextPitch.octave}`,
+        ),
+      });
+      return;
+    }
+
+    const playedPitch = question.pitches.find((pitch) => pitch.midi === midiPitch);
+    const playedLabel = playedPitch
+      ? `${formatNote(playedPitch, language)}${playedPitch.octave}`
+      : `${formatKeyboardPitch(midiPitch % 12, language)}${Math.floor(midiPitch / 12) - 1}`;
+    setPracticeFeedback({
+      kind: "hint",
+      message: text.scaleIncorrectFeedback(
+        playedLabel,
+        `${formatNote(expectedPitch, language)}${expectedPitch.octave}`,
+      ),
+    });
   };
 
   const next = () => {
@@ -125,12 +216,21 @@ export function KnowledgeCheck({
     setQuestionIndex((current) => current + 1);
     setSelected([]);
     setAnswerCorrect(null);
+    setSelectedPitches([]);
+    setScalePosition(0);
+    setLastScalePitch(null);
+    setPracticeFeedback(null);
   };
 
   const restart = () => {
+    setRunId((current) => current + 1);
     setQuestionIndex(0);
     setSelected([]);
     setAnswerCorrect(null);
+    setSelectedPitches([]);
+    setScalePosition(0);
+    setLastScalePitch(null);
+    setPracticeFeedback(null);
     setScore(0);
     setFinished(false);
   };
@@ -190,6 +290,9 @@ export function KnowledgeCheck({
           : text.dominantFamily;
       return text.familyQuestion(family);
     }
+    if (question.kind === "chord-build") {
+      return text.reviewBuildChordQuestion(question.chord.degree, formatKeyName(question.key, language));
+    }
     if (question.kind === "signature-count") {
       return text.signatureCountQuestion(formatKeyName(question.key, language));
     }
@@ -206,7 +309,13 @@ export function KnowledgeCheck({
         question.scaleMode,
       );
     }
-    return text.keyRelationshipQuestion;
+    if (question.kind === "scale-play") {
+      return text.reviewPlayScaleQuestion(formatKeyName(question.key, language));
+    }
+    return text.keyRelationshipPairQuestion(
+      formatKeyName(question.key, language),
+      formatKeyName(question.relatedKey, language),
+    );
   };
 
   const renderQuestionOptions = () => {
@@ -218,6 +327,7 @@ export function KnowledgeCheck({
         `${formatChordSymbol(chord, language)} · ${formatQuality(chord.quality, language)}`,
       ));
     }
+    if (question.kind === "chord-build" || question.kind === "scale-play") return null;
     if (question.kind === "chord-family") {
       return question.choices.map((degree) => {
         const chord = chords.find((candidate) => candidate.degree === degree)!;
@@ -265,6 +375,7 @@ export function KnowledgeCheck({
   };
 
   const correctCount = question.kind === "chord-family" ? question.answer.length : 1;
+  const isPianoQuestion = question.kind === "chord-build" || question.kind === "scale-play";
 
   return (
     <section className="knowledge-check panel" aria-labelledby="knowledge-check-title">
@@ -292,13 +403,38 @@ export function KnowledgeCheck({
           ><span aria-hidden="true">▶</span> {text.listenTarget}</button>
         )}
         {question.kind === "chord-family" && <p className="knowledge-select-hint">{text.selectAllThatApply}</p>}
+        {question.kind === "scale-play" && (
+          <p className="knowledge-select-hint" aria-live="polite">{text.scaleStepPrompt(scalePosition + 1)}</p>
+        )}
       </div>
 
-      <div className={`knowledge-options${question.kind === "chord-family" ? " is-grid" : ""}`}>
-        {renderQuestionOptions()}
-      </div>
+      {isPianoQuestion ? (
+        <div className="knowledge-practice-work">
+          <PianoKeyboard
+            selected={question.kind === "chord-build"
+              ? selectedPitches
+              : lastScalePitch === null ? [] : [lastScalePitch]}
+            targetPitches={[]}
+            showPianoHints={false}
+            disabled={answerCorrect !== null}
+            language={language}
+            onToggle={handlePracticePitch}
+            onPlayNote={onPlayPitch}
+          />
+        </div>
+      ) : (
+        <div className={`knowledge-options${question.kind === "chord-family" ? " is-grid" : ""}`}>
+          {renderQuestionOptions()}
+        </div>
+      )}
 
       {audioUnavailable && <p className="audio-fallback" role="status" aria-live="polite">{text.audioFallback}</p>}
+
+      {practiceFeedback && answerCorrect === null && (
+        <div className={`knowledge-feedback ${practiceFeedback.kind === "success" ? "is-correct" : "is-incorrect"}`} role="status" aria-live="polite">
+          <span>{practiceFeedback.message}</span>
+        </div>
+      )}
 
       {answerCorrect !== null && (
         <div className={`knowledge-feedback${answerCorrect ? " is-correct" : " is-incorrect"}`} role="status" aria-live="polite">
@@ -311,7 +447,14 @@ export function KnowledgeCheck({
         {answerCorrect === null ? (
           <>
             {question.kind === "chord-family" && <span className="knowledge-select-count">{text.selectedOptionsCount(selected.length)} · {text.selectExpected(correctCount)}</span>}
-            <button type="button" className="check-button" onClick={checkAnswer} disabled={!selected.length}>{text.checkAnswer}</button>
+            {question.kind !== "scale-play" && (
+              <button
+                type="button"
+                className="check-button"
+                onClick={question.kind === "chord-build" ? checkChordBuild : checkAnswer}
+                disabled={question.kind === "chord-build" ? selectedPitches.length === 0 : !selected.length}
+              >{question.kind === "chord-build" ? text.checkChord : text.checkAnswer}</button>
+            )}
           </>
         ) : (
           <button type="button" className="primary-button" onClick={next}>

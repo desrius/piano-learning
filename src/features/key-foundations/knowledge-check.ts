@@ -1,6 +1,19 @@
 import { getSignatureForKey, getKeyById, MUSICAL_KEYS } from "../../domain/music/key-signatures";
-import { getDiatonicTriads, getMajorScale, getNaturalMinorScale, type DiatonicTriad } from "../../domain/music/major-harmony";
-import type { HarmonicFunction, MusicalKey, RomanNumeral, SpelledPitchClass } from "../../domain/music/types";
+import {
+  getDiatonicTriads,
+  getMajorScale,
+  getNaturalMinorScale,
+  midiPitchAtOctave,
+  scalePitchesAtOctave,
+  type DiatonicTriad,
+} from "../../domain/music/major-harmony";
+import type {
+  HarmonicFunction,
+  MusicalKey,
+  Pitch,
+  RomanNumeral,
+  SpelledPitchClass,
+} from "../../domain/music/types";
 
 const DEGREES: RomanNumeral[] = ["I", "ii", "iii", "IV", "V", "vi", "vii°"];
 const FAMILY_DEGREES: Record<HarmonicFunction, RomanNumeral[]> = {
@@ -9,7 +22,8 @@ const FAMILY_DEGREES: Record<HarmonicFunction, RomanNumeral[]> = {
   dominant: ["iii", "V", "vii°"],
 };
 const FAMILY_ORDER: HarmonicFunction[] = ["tonic", "subdominant", "dominant"];
-export const KNOWLEDGE_CHECK_VERSION = 2;
+const SCALE_MODES = ["major", "natural-minor"] as const;
+export const KNOWLEDGE_CHECK_VERSION = 3;
 
 export type KnowledgeCheckQuestion =
   | {
@@ -19,6 +33,12 @@ export type KnowledgeCheckQuestion =
       degree: RomanNumeral;
       chord: DiatonicTriad;
       options: DiatonicTriad[];
+    }
+  | {
+      id: string;
+      kind: "chord-build";
+      key: MusicalKey;
+      chord: DiatonicTriad;
     }
   | {
       id: string;
@@ -58,7 +78,16 @@ export type KnowledgeCheckQuestion =
     }
   | {
       id: string;
+      kind: "scale-play";
+      key: MusicalKey;
+      scaleMode: "major" | "natural-minor";
+      pitches: Pitch[];
+    }
+  | {
+      id: string;
       kind: "key-relationship";
+      key: MusicalKey;
+      relatedKey: MusicalKey;
       answer: "relative" | "parallel";
       options: Array<"relative" | "parallel">;
     };
@@ -99,45 +128,37 @@ function relativeMinorOptions(key: MusicalKey, answer: MusicalKey): MusicalKey[]
   return shuffle(uniqueKeys([answer, sameTonicMinor, ...otherMinors]).slice(0, 4));
 }
 
+function createScaleDegreeQuestion(
+  key: MusicalKey,
+  scaleMode: "major" | "natural-minor",
+): KnowledgeCheckQuestion {
+  const notes = scaleMode === "major" ? getMajorScale(key) : getNaturalMinorScale(key);
+  const degreeIndex = Math.floor(Math.random() * notes.length);
+  const answer = notes[degreeIndex];
+  return {
+    id: `scale-degree-note:${scaleMode}:${degreeIndex + 1}`,
+    kind: "scale-degree-note",
+    key,
+    degree: degreeIndex + 1,
+    scaleMode,
+    answer,
+    options: shuffle([
+      answer,
+      ...shuffle(notes.filter((note) => note !== answer)).slice(0, 3),
+    ]),
+  };
+}
+
 export function createKnowledgeCheck(key: MusicalKey): KnowledgeCheckQuestion[] {
   const chords = getDiatonicTriads(key);
-  const scale = getMajorScale(key);
   const relativeMinor = MUSICAL_KEYS.find(
     (candidate) => candidate.mode === "minor" && candidate.signatureId === key.signatureId,
   )!;
-  const minorScale = getNaturalMinorScale(relativeMinor);
-  const chordQuestions: KnowledgeCheckQuestion[] = chords.map((chord, index) => {
-    const distractors = chords.filter((candidate) => candidate.degree !== chord.degree);
-    const start = (index * 2) % distractors.length;
-    const options = [
-      chord,
-      distractors[start],
-      distractors[(start + 1) % distractors.length],
-      distractors[(start + 2) % distractors.length],
-    ];
-    return {
-      id: `chord-notes:${chord.degree}`,
-      kind: "chord-notes",
-      key,
-      degree: chord.degree,
-      chord,
-      options: shuffle(options),
-    };
-  });
-
-  const familyQuestions: KnowledgeCheckQuestion[] = FAMILY_ORDER.map((family) => ({
-    id: `chord-family:${family}`,
-    kind: "chord-family",
-    family,
-    choices: shuffle([...DEGREES]),
-    answer: FAMILY_DEGREES[family],
-  }));
-
   const signature = getSignatureForKey(key)!;
   const accidentalCount = signature.accidentalCount;
   const countDistractors = [
     accidentalCount === 0 ? 1 : 0,
-    accidentalCount > 0 ? -accidentalCount : accidentalCount < 0 ? -accidentalCount : -1,
+    accidentalCount === 0 ? -1 : -accidentalCount,
     accidentalCount > 0
       ? Math.min(7, accidentalCount + 1)
       : -Math.min(7, Math.abs(accidentalCount) + 1),
@@ -147,9 +168,57 @@ export function createKnowledgeCheck(key: MusicalKey): KnowledgeCheckQuestion[] 
     2,
   ].filter((count, index, choices) => count !== accidentalCount && choices.indexOf(count) === index);
   const countOptions = new Set([accidentalCount, ...countDistractors.slice(0, 3)]);
+  const chordNoteQuestions: KnowledgeCheckQuestion[] = chords.map((chord, index) => {
+    const distractors = chords.filter((candidate) => candidate.degree !== chord.degree);
+    const start = (index * 2) % distractors.length;
+    return {
+      id: `chord-notes:${chord.degree}`,
+      kind: "chord-notes",
+      key,
+      degree: chord.degree,
+      chord,
+      options: shuffle([
+        chord,
+        distractors[start],
+        distractors[(start + 1) % distractors.length],
+        distractors[(start + 2) % distractors.length],
+      ]),
+    };
+  });
+  const chordBuildQuestions: KnowledgeCheckQuestion[] = chords.map((chord) => ({
+    id: `chord-build:${chord.degree}`,
+    kind: "chord-build",
+    key,
+    chord,
+  }));
+  const familyQuestions: KnowledgeCheckQuestion[] = FAMILY_ORDER.map((family) => ({
+    id: `chord-family:${family}`,
+    kind: "chord-family",
+    family,
+    choices: shuffle([...DEGREES]),
+    answer: FAMILY_DEGREES[family],
+  }));
 
-  return [
-    ...chordQuestions,
+  const relativeRelation = {
+    key,
+    relatedKey: relativeMinor,
+    answer: "relative" as const,
+  };
+  const parallelMinor = getKeyById(key.id.replace("-major", "-minor"));
+  const relationshipPairs = [
+    relativeRelation,
+    ...(parallelMinor ? [{ key, relatedKey: parallelMinor, answer: "parallel" as const }] : []),
+  ];
+  const relationship = relationshipPairs[Math.floor(Math.random() * relationshipPairs.length)];
+  const scaleMode = SCALE_MODES[Math.floor(Math.random() * SCALE_MODES.length)];
+  const scaleKey = scaleMode === "major" ? key : relativeMinor;
+  const scaleNotes = scaleMode === "major" ? getMajorScale(key) : getNaturalMinorScale(scaleKey);
+  const startOctave = midiPitchAtOctave(scaleKey.tonic, 4) < 60 ? 5 : 4;
+  const scalePitches = scalePitchesAtOctave(scaleNotes, startOctave);
+
+  const questions: KnowledgeCheckQuestion[] = [
+    ...shuffle(chordNoteQuestions).slice(0, 3),
+    ...shuffle(chordBuildQuestions).slice(0, 2),
     ...familyQuestions,
     {
       id: "key-signature:count",
@@ -172,28 +241,20 @@ export function createKnowledgeCheck(key: MusicalKey): KnowledgeCheckQuestion[] 
       options: relativeMinorOptions(key, relativeMinor),
     },
     {
-      id: "major-scale:degree-7",
-      kind: "scale-degree-note",
-      key,
-      degree: 7,
-      scaleMode: "major",
-      answer: scale[6],
-      options: shuffle([scale[6], scale[0], scale[2], scale[4]]),
-    },
-    {
-      id: "relative-minor:degree-3",
-      kind: "scale-degree-note",
-      key: relativeMinor,
-      degree: 3,
-      scaleMode: "natural-minor",
-      answer: minorScale[2],
-      options: shuffle([minorScale[2], minorScale[0], minorScale[4], scale[1]]),
-    },
-    {
-      id: "key-relationship:same-tonic",
+      id: `key-relationship:${relationship.answer}`,
       kind: "key-relationship",
-      answer: "parallel",
+      ...relationship,
       options: shuffle(["relative", "parallel"] as Array<"relative" | "parallel">),
     },
+    createScaleDegreeQuestion(scaleKey, scaleMode),
+    {
+      id: `scale-play:${scaleMode}`,
+      kind: "scale-play",
+      key: scaleKey,
+      scaleMode,
+      pitches: scalePitches,
+    },
   ];
+
+  return shuffle(questions);
 }
