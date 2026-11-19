@@ -39,6 +39,14 @@ export const KEY_FOUNDATION_SKILLS: SkillDefinition[] = [
     prerequisites: ["keys.signature.identify"],
     activityIds: ["harmony.functions.build-primary-triads", "key-foundations.knowledge-check"],
   },
+  {
+    id: "scales.major-and-relative-minor.play",
+    version: 1,
+    title: "Play major and relative minor scales",
+    description: "Play an ascending octave in a selected major key and its relative natural-minor key.",
+    prerequisites: ["keys.signature.identify"],
+    activityIds: ["scales.major-and-relative-minor.play-one-octave", "key-foundations.knowledge-check"],
+  },
 ];
 
 export const KEY_FOUNDATION_ACTIVITIES: ActivityDefinition[] = [
@@ -83,10 +91,33 @@ export const KEY_FOUNDATION_ACTIVITIES: ActivityDefinition[] = [
     scoringDimensions: ["note-spelling", "chord-quality", "harmonic-function"],
   },
   {
+    id: "scales.major-and-relative-minor.play-one-octave",
+    version: 1,
+    objective: "Play the selected major scale and its relative natural-minor scale one note at a time, ascending one octave.",
+    skillIds: ["scales.major-and-relative-minor.play"],
+    promptMode: "keyboard",
+    responseMode: "keyboard",
+    target: {
+      kind: "custom",
+      value: {
+        keyContext: "learner-selected-major-key",
+        scaleModes: ["major", "relative-natural-minor"],
+        direction: "ascending",
+        octaves: 1,
+      },
+    },
+    scoringDimensions: ["note-spelling", "pitch"],
+  },
+  {
     id: "key-foundations.knowledge-check",
     version: 1,
-    objective: "Recall the first lesson's chord spellings, harmonic families, key signatures, scale degrees, and key relationships.",
-    skillIds: ["keys.signature.identify", "keys.relative-and-parallel", "harmony.major-functions"],
+    objective: "Recall the first lesson's major and natural-minor scales, chord spellings, harmonic families, key signatures, and key relationships.",
+    skillIds: [
+      "keys.signature.identify",
+      "keys.relative-and-parallel",
+      "harmony.major-functions",
+      "scales.major-and-relative-minor.play",
+    ],
     promptMode: "text",
     responseMode: "choice",
     target: {
@@ -100,7 +131,7 @@ export const KEY_FOUNDATION_ACTIVITIES: ActivityDefinition[] = [
           "chord-notes:V", "chord-notes:vi", "chord-notes:vii°",
           "chord-family:tonic", "chord-family:subdominant", "chord-family:dominant",
           "key-signature:count", "key-signature:notes", "key-relationship:relative-minor",
-          "major-scale:degree-7", "key-relationship:same-tonic",
+          "major-scale:degree-7", "relative-minor:degree-3", "key-relationship:same-tonic",
         ],
       },
     },
@@ -120,11 +151,15 @@ export const KEY_FOUNDATION_LESSONS: LessonDefinition[] = [
   {
     id: "harmony.tonic-subdominant-dominant",
     version: 1,
-    title: "Explore all seven chords in a major key",
+    title: "Play the scales and explore all seven chords in a major key",
     objective:
-      "Build the seven diatonic triads and compare tonic, subdominant, and dominant functions with their related chords.",
-    skillIds: ["harmony.major-functions"],
-    activityIds: ["harmony.functions.build-primary-triads", "key-foundations.knowledge-check"],
+      "Play the major scale and relative natural-minor scale, then build the seven diatonic triads and compare their harmonic functions.",
+    skillIds: ["harmony.major-functions", "scales.major-and-relative-minor.play"],
+    activityIds: [
+      "scales.major-and-relative-minor.play-one-octave",
+      "harmony.functions.build-primary-triads",
+      "key-foundations.knowledge-check",
+    ],
   },
 ];
 

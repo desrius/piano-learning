@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getKeyById, getSignatureForKey, MUSICAL_KEYS } from "../domain/music/key-signatures";
 import {
   chordPitchesAtOctave,
   evaluateChordPitchAnswer,
   getDiatonicTriads,
   getMajorScale,
+  getNaturalMinorScale,
+  midiPitchAtOctave,
+  scalePitchesAtOctave,
   type DiatonicTriad,
 } from "../domain/music/major-harmony";
 import type { Pitch, RomanNumeral } from "../domain/music/types";
@@ -33,6 +36,8 @@ const MAJOR_KEYS = KEY_ORDER.map((id) => getKeyById(id)!).filter((key) => key.mo
 const LESSON_VIEWS = ["theory", "chords", "practice", "review"] as const;
 type LessonView = (typeof LESSON_VIEWS)[number];
 type Theme = "synth" | "classic";
+type PracticeMode = "chords" | "scales";
+type ScaleMode = "major" | "relative-minor";
 
 function initialLanguage(): Language {
   try {
@@ -73,6 +78,11 @@ export function App() {
   const [keyId, setKeyId] = useState("c-major");
   const [degree, setDegree] = useState<RomanNumeral>("I");
   const [practiceDegree, setPracticeDegree] = useState<RomanNumeral>("I");
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>("chords");
+  const [scaleMode, setScaleMode] = useState<ScaleMode>("major");
+  const [scalePosition, setScalePosition] = useState(0);
+  const [lastScalePitch, setLastScalePitch] = useState<number | null>(null);
+  const [scaleFeedback, setScaleFeedback] = useState<{ kind: "success" | "hint"; message: string } | null>(null);
   const [showPianoHints, setShowPianoHints] = useState(true);
   const [selectedPitches, setSelectedPitches] = useState<number[]>([]);
   const [completedDegrees, setCompletedDegrees] = useState<RomanNumeral[]>([]);
@@ -122,6 +132,13 @@ export function App() {
     (candidate) => candidate.mode === "minor" && candidate.signatureId === key.signatureId,
   );
   const sameTonicMinor = relatedMinor(key, "minor");
+  const practiceScaleKey = scaleMode === "major" ? key : relativeMinor ?? key;
+  const practiceScaleNotes = scaleMode === "major"
+    ? getMajorScale(key)
+    : getNaturalMinorScale(practiceScaleKey);
+  const scaleStartOctave = midiPitchAtOctave(practiceScaleKey.tonic, 4) < 60 ? 5 : 4;
+  const practiceScalePitches = scalePitchesAtOctave(practiceScaleNotes, scaleStartOctave);
+  const scaleComplete = scalePosition >= practiceScalePitches.length;
   const isCorrect = Boolean(
     activePracticeChord &&
       feedback?.kind === "success" &&
@@ -137,6 +154,9 @@ export function App() {
     setSelectedPitches([]);
     setCompletedDegrees([]);
     setFeedback(null);
+    setScalePosition(0);
+    setLastScalePitch(null);
+    setScaleFeedback(null);
     setKnowledgeCheckOpen(false);
     const tonicChord = getDiatonicTriads(nextKey).find((chord) => chord.degree === "I");
     if (tonicChord) playChord(tonicChord);
@@ -152,6 +172,7 @@ export function App() {
   };
 
   const startPractice = (nextDegree: RomanNumeral) => {
+    setPracticeMode("chords");
     setDegree(nextDegree);
     choosePracticeChord(nextDegree);
     setActiveView("practice");
@@ -164,6 +185,51 @@ export function App() {
         : [...current, midiPitch].sort((a, b) => a - b),
     );
     setFeedback(null);
+  };
+
+  const handlePracticePitch = (midiPitch: number) => {
+    if (practiceMode === "chords") {
+      togglePitch(midiPitch);
+      return;
+    }
+
+    setLastScalePitch(midiPitch);
+    if (scaleComplete) return;
+
+    const expectedPitch = practiceScalePitches[scalePosition];
+    if (!expectedPitch) return;
+    if (expectedPitch.midi === midiPitch) {
+      const nextPitch = practiceScalePitches[scalePosition + 1];
+      setScalePosition((position) => position + 1);
+      setScaleFeedback({
+        kind: "success",
+        message: nextPitch
+          ? text.scaleCorrectFeedback(
+              `${formatNote(expectedPitch, language)}${expectedPitch.octave}`,
+              `${formatNote(nextPitch, language)}${nextPitch.octave}`,
+            )
+          : text.scaleCompleteFeedback(formatKeyName(practiceScaleKey, language)),
+      });
+      return;
+    }
+
+    const playedPitch = practiceScalePitches.find((pitch) => pitch.midi === midiPitch);
+    const playedLabel = playedPitch
+      ? `${formatNote(playedPitch, language)}${playedPitch.octave}`
+      : `${formatKeyboardPitch(midiPitch % 12, language)}${Math.floor(midiPitch / 12) - 1}`;
+    setScaleFeedback({
+      kind: "hint",
+      message: text.scaleIncorrectFeedback(
+        playedLabel,
+        `${formatNote(expectedPitch, language)}${expectedPitch.octave}`,
+      ),
+    });
+  };
+
+  const resetScalePractice = () => {
+    setScalePosition(0);
+    setLastScalePitch(null);
+    setScaleFeedback(null);
   };
 
   const checkChord = () => {
@@ -201,6 +267,40 @@ export function App() {
     setFeedback({ kind: "hint", message: `${clues} ${text.triadHint}` });
   };
 
+  const activePracticeFeedback = practiceMode === "scales" ? scaleFeedback : feedback;
+  let practiceTitle = text.makeChord;
+  if (practiceMode === "scales") {
+    practiceTitle = text.playScaleTitle(formatKeyName(practiceScaleKey, language));
+  } else if (activePracticeChord) {
+    practiceTitle = text.buildPracticeTitle(activePracticeChord.degree, formatKeyName(key, language));
+  }
+
+  let practiceKeyboardSelection = selectedPitches;
+  if (practiceMode === "scales") {
+    practiceKeyboardSelection = lastScalePitch === null ? [] : [lastScalePitch];
+  }
+
+  let practiceActions: ReactNode = null;
+  if (practiceMode === "scales" && scaleComplete) {
+    practiceActions = (
+      <>
+        <strong className="scale-complete-label">{text.scaleComplete}</strong>
+        <button type="button" className="text-button" onClick={resetScalePractice}>{text.repeatScale}</button>
+      </>
+    );
+  } else if (practiceMode === "chords" && activePracticeChord) {
+    practiceActions = (
+      <>
+        <button type="button" className="check-button" onClick={checkChord} disabled={isCorrect || selectedPitches.length === 0}>
+          {isCorrect ? text.chordComplete : text.checkChord}
+        </button>
+        <button type="button" className="text-button" onClick={() => startPractice(activePracticeChord.degree)}>
+          {isCorrect ? text.practiceAgain : text.clearRetry}
+        </button>
+      </>
+    );
+  }
+
   return (
     <main className="app-shell" lang={language}>
       <header className="site-header">
@@ -217,6 +317,7 @@ export function App() {
             value={language}
             onChange={(event) => {
               setFeedback(null);
+              setScaleFeedback(null);
               setLanguage(event.target.value as Language);
             }}
           >
@@ -451,76 +552,115 @@ export function App() {
             <div className="practice-icon" aria-hidden="true">⌘</div>
             <div>
               <p className="eyebrow">{text.yourTurn}</p>
-              <h3 id="practice-title">{activePracticeChord ? text.buildPracticeTitle(activePracticeChord.degree, formatKeyName(key, language)) : text.makeChord}</h3>
+              <h3 id="practice-title">{practiceTitle}</h3>
             </div>
           </div>
-          <fieldset className="practice-chord-picker">
-            <legend className="field-label">{text.practiceChooseChord}</legend>
-            <div className="practice-chord-options">
-              {chords.map((chord) => (
-                <button
-                  className={`practice-chord-choice ${practiceDegree === chord.degree ? "is-selected" : ""} ${completedDegrees.includes(chord.degree) ? "is-complete" : ""}`}
-                  type="button"
-                  key={chord.degree}
-                  aria-pressed={practiceDegree === chord.degree}
-                  aria-label={text.practiceChordOption(
-                    chord.degree,
-                    formatChordSymbol(chord, language),
-                    chord.tones.map((note) => formatNote(note, language)).join(" · "),
-                  )}
-                  onClick={() => choosePracticeChord(chord.degree)}
-                >
-                  <strong>{chord.degree}</strong>
-                  <small>{formatChordSymbol(chord, language)}</small>
-                </button>
-              ))}
-            </div>
+          <fieldset className="practice-mode-switch">
+            <legend className="visually-hidden">{text.practiceModeLabel}</legend>
+            <button
+              type="button"
+              className={practiceMode === "chords" ? "is-selected" : ""}
+              aria-pressed={practiceMode === "chords"}
+              onClick={() => setPracticeMode("chords")}
+            >{text.practiceChords}</button>
+            <button
+              type="button"
+              className={practiceMode === "scales" ? "is-selected" : ""}
+              aria-pressed={practiceMode === "scales"}
+              onClick={() => setPracticeMode("scales")}
+            >{text.practiceScales}</button>
           </fieldset>
-          <p className="practice-prompt">
-            {activePracticeChord
-              ? text.tapThreeKeys(activePracticeChord.degree, 4)
-              : text.makeChord}
-          </p>
-          <div className="practice-hints-control">
-            <label className="practice-hints-toggle">
-              <input
-                type="checkbox"
-                checked={showPianoHints}
-                onChange={(event) => setShowPianoHints(event.currentTarget.checked)}
-              />
-              <span>{text.showPianoHints}</span>
-            </label>
-          </div>
+          {practiceMode === "chords" ? (
+            <>
+              <fieldset className="practice-chord-picker">
+                <legend className="field-label">{text.practiceChooseChord}</legend>
+                <div className="practice-chord-options">
+                  {chords.map((chord) => (
+                    <button
+                      className={`practice-chord-choice ${practiceDegree === chord.degree ? "is-selected" : ""} ${completedDegrees.includes(chord.degree) ? "is-complete" : ""}`}
+                      type="button"
+                      key={chord.degree}
+                      aria-pressed={practiceDegree === chord.degree}
+                      aria-label={text.practiceChordOption(
+                        chord.degree,
+                        formatChordSymbol(chord, language),
+                        chord.tones.map((note) => formatNote(note, language)).join(" · "),
+                      )}
+                      onClick={() => choosePracticeChord(chord.degree)}
+                    >
+                      <strong>{chord.degree}</strong>
+                      <small>{formatChordSymbol(chord, language)}</small>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <p className="practice-prompt">
+                {activePracticeChord
+                  ? text.tapThreeKeys(activePracticeChord.degree, 4)
+                  : text.makeChord}
+              </p>
+              <div className="practice-hints-control">
+                <label className="practice-hints-toggle">
+                  <input
+                    type="checkbox"
+                    checked={showPianoHints}
+                    onChange={(event) => setShowPianoHints(event.currentTarget.checked)}
+                  />
+                  <span>{text.showPianoHints}</span>
+                </label>
+              </div>
+            </>
+          ) : (
+            <>
+              <fieldset className="scale-practice-picker">
+                <legend className="field-label">{text.chooseScaleToPractice}</legend>
+                <div className="scale-practice-options">
+                  <button
+                    type="button"
+                    className={scaleMode === "major" ? "is-selected" : ""}
+                    aria-pressed={scaleMode === "major"}
+                    onClick={() => { setScaleMode("major"); resetScalePractice(); }}
+                  >{text.majorScaleOption}</button>
+                  <button
+                    type="button"
+                    className={scaleMode === "relative-minor" ? "is-selected" : ""}
+                    aria-pressed={scaleMode === "relative-minor"}
+                    onClick={() => { setScaleMode("relative-minor"); resetScalePractice(); }}
+                  >{text.relativeMinorOption}</button>
+                </div>
+              </fieldset>
+              <p className="practice-prompt">{text.scalePracticeIntro}</p>
+              {!scaleComplete && (
+                <p className="scale-step-prompt" aria-live="polite">
+                  {text.scaleStepPrompt(scalePosition + 1)}
+                </p>
+              )}
+            </>
+          )}
           {audioUnavailable && (
             <p className="audio-fallback" role="status" aria-live="polite">
               {text.audioFallback}
             </p>
           )}
           <PianoKeyboard
-            selected={selectedPitches}
-            targetPitches={practiceTargetPitches}
-            showPianoHints={showPianoHints}
-            disabled={isCorrect}
+            selected={practiceKeyboardSelection}
+            targetPitches={practiceMode === "chords" ? practiceTargetPitches : []}
+            displayPitches={practiceMode === "scales" ? practiceScalePitches : undefined}
+            showPianoHints={practiceMode === "chords" && showPianoHints}
+            legendText={practiceMode === "scales" ? text.scaleKeyboardLegend : undefined}
+            disabled={practiceMode === "chords" ? isCorrect : scaleComplete}
             language={language}
-            onToggle={togglePitch}
+            onToggle={handlePracticePitch}
             onPlayNote={playPitch}
           />
-          {feedback && (
-            <p className={`feedback-message feedback-message--${feedback.kind}`} role="status" aria-live="polite">
-              <span aria-hidden="true">{feedback.kind === "success" ? "✓" : "↻"}</span>{feedback.message}
+          {activePracticeFeedback && (
+            <p className={`feedback-message feedback-message--${activePracticeFeedback.kind}`} role="status" aria-live="polite">
+              <span aria-hidden="true">{activePracticeFeedback.kind === "success" ? "✓" : "↻"}</span>
+              {activePracticeFeedback.message}
             </p>
           )}
           <div className="practice-actions">
-            {activePracticeChord ? (
-              <>
-                <button type="button" className="check-button" onClick={checkChord} disabled={isCorrect || selectedPitches.length === 0}>
-                  {isCorrect ? text.chordComplete : text.checkChord}
-                </button>
-                <button type="button" className="text-button" onClick={() => startPractice(activePracticeChord.degree)}>
-                  {isCorrect ? text.practiceAgain : text.clearRetry}
-                </button>
-              </>
-            ) : null}
+            {practiceActions}
           </div>
         </article>
       </section>
@@ -559,7 +699,7 @@ export function App() {
 
       <footer className="lesson-footer">
         <span>{text.lesson.toUpperCase()}</span><span>{text.footerPrompt}</span>
-        <button type="button" onClick={() => { changeKey("c-major"); setActiveView("theory"); }}>{text.resetLesson}</button>
+        <button type="button" onClick={() => { changeKey("c-major"); setPracticeMode("chords"); setScaleMode("major"); setActiveView("theory"); }}>{text.resetLesson}</button>
       </footer>
     </main>
   );

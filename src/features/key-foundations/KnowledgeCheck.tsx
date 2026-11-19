@@ -105,6 +105,7 @@ export function KnowledgeCheck({
         current.degree,
         formatNote(current.answer, language),
         formatKeyName(current.key, language),
+        current.scaleMode,
       );
     }
     return text.quizRelationshipExplanation;
@@ -199,7 +200,11 @@ export function KnowledgeCheck({
       return text.relativeMinorQuestion(formatKeyName(question.key, language));
     }
     if (question.kind === "scale-degree-note") {
-      return text.scaleDegreeNoteQuestion(question.degree, formatKeyName(question.key, language));
+      return text.scaleDegreeNoteQuestion(
+        question.degree,
+        formatKeyName(question.key, language),
+        question.scaleMode,
+      );
     }
     return text.keyRelationshipQuestion;
   };

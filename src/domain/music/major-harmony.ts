@@ -21,6 +21,7 @@ const LETTER_PITCH: Record<NoteLetter, number> = {
   B: 11,
 };
 const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
+const NATURAL_MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
 const DEGREE_LABELS: RomanNumeral[] = ["I", "ii", "iii", "IV", "V", "vi", "vii°"];
 const FUNCTIONS: Array<HarmonicFunction | undefined> = [
   "tonic",
@@ -88,6 +89,37 @@ export function getMajorScale(key: MusicalKey): SpelledPitchClass[] {
   });
 }
 
+/** Return the naturally spelled notes of a natural-minor scale from its tonic. */
+export function getNaturalMinorScale(key: MusicalKey): SpelledPitchClass[] {
+  const tonicIndex = LETTERS.indexOf(key.tonic.letter);
+  const tonicPitchClass = pitchClass(key.tonic);
+
+  return NATURAL_MINOR_STEPS.map((step, index) => {
+    const letter = LETTERS[(tonicIndex + index) % LETTERS.length];
+    return spellAt(letter, (tonicPitchClass + step) % 12);
+  });
+}
+
+/** Map seven scale notes to an ascending one-octave sequence of sounding pitches. */
+export function scalePitchesAtOctave(
+  scale: readonly SpelledPitchClass[],
+  startOctave: number,
+): Pitch[] {
+  if (scale.length !== 7) return [];
+
+  let previousMidi = Number.NEGATIVE_INFINITY;
+  return [...scale, scale[0]].map((tone, index) => {
+    let octave = startOctave + (index === scale.length ? 1 : 0);
+    let midi = midiForNote(tone, octave);
+    while (midi <= previousMidi) {
+      octave += 1;
+      midi = midiForNote(tone, octave);
+    }
+    previousMidi = midi;
+    return { ...tone, octave, midi };
+  });
+}
+
 export function getDiatonicTriads(key: MusicalKey): DiatonicTriad[] {
   const scale = getMajorScale(key);
   const familyPartners: Array<RomanNumeral | undefined> = [
@@ -141,6 +173,10 @@ export function soundingPitchClass(note: SpelledPitchClass): number {
 
 function midiForNote(note: SpelledPitchClass, octave: number): number {
   return (octave + 1) * 12 + LETTER_PITCH[note.letter] + note.accidental;
+}
+
+export function midiPitchAtOctave(note: SpelledPitchClass, octave: number): number {
+  return midiForNote(note, octave);
 }
 
 /** Return chord tones in ascending root position, starting with the root octave. */

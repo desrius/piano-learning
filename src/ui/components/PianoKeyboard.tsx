@@ -24,6 +24,7 @@ interface PianoKey {
   pitchClass: number;
   tone: SpelledPitchClass;
   octave: number;
+  displayOctave: number;
   black: boolean;
   label: string;
 }
@@ -31,9 +32,11 @@ interface PianoKey {
 interface PianoKeyboardProps {
   readonly selected: readonly number[];
   readonly targetPitches?: readonly Pitch[];
+  readonly displayPitches?: readonly Pitch[];
   readonly showPianoHints?: boolean;
   readonly disabled?: boolean;
   readonly selectable?: boolean;
+  readonly legendText?: string;
   readonly language?: Language;
   readonly onToggle: (midiPitch: number) => void;
   readonly onPlayNote: (pitch: Pitch) => void;
@@ -42,9 +45,11 @@ interface PianoKeyboardProps {
 export function PianoKeyboard({
   selected,
   targetPitches = [],
+  displayPitches,
   showPianoHints = true,
   disabled = false,
   selectable = true,
+  legendText,
   language = "en",
   onToggle,
   onPlayNote,
@@ -59,17 +64,19 @@ export function PianoKeyboard({
     const pitchClass = midi % 12;
     const tone = PITCH_BY_CLASS[pitchClass];
     const octave = Math.floor(midi / 12) - 1;
-    const targetSpelling = showPianoHints
-      ? targetPitches.find(
-          (pitch) => pitch.octave === octave && soundingPitchClass(pitch) === pitchClass,
-        )
-      : undefined;
+    const spellingPitches = displayPitches ?? (showPianoHints ? targetPitches : []);
+    const targetSpelling = spellingPitches.find(
+      (pitch) => pitch.midi !== undefined
+        ? pitch.midi === midi
+        : pitch.octave === octave && soundingPitchClass(pitch) === pitchClass,
+    );
 
     return {
       midi,
       pitchClass,
       tone,
       octave,
+      displayOctave: targetSpelling?.octave ?? octave,
       black: BLACK_PITCH_CLASSES.has(pitchClass),
       label: targetSpelling ? formatNote(targetSpelling, language) : formatNote(tone, language),
     };
@@ -102,7 +109,7 @@ export function PianoKeyboard({
       .filter(Boolean)
       .join(" ");
     const keyLabel = [
-      `${key.label}${key.octave}`,
+      `${key.label}${key.displayOctave}`,
       isTarget ? text.targetChord : "",
       selectable ? text.selectNote : text.playNote,
     ]
@@ -123,7 +130,7 @@ export function PianoKeyboard({
         }}
       >
         <span className="piano-key-note">{key.label}</span>
-        <small>{key.octave}</small>
+        <small>{key.displayOctave}</small>
       </button>
     );
   };
@@ -140,8 +147,10 @@ export function PianoKeyboard({
     return [];
   });
   const keyboardName = `${text.pianoKeyboard}, ${text.octave(4)}–${text.octave(5)}`;
-  let keyboardLegend: string = text.buildKeyboardLegend;
-  if (!selectable) {
+  let keyboardLegend: string = legendText ?? text.buildKeyboardLegend;
+  if (legendText) {
+    keyboardLegend = legendText;
+  } else if (!selectable) {
     keyboardLegend = text.auditionKeyboardLegend;
   } else if (selected.length > 0) {
     keyboardLegend = text.selectedCount(selected.length);

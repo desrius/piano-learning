@@ -26,7 +26,7 @@ Web Audio provides an audio graph for playback, scheduled events, and analysis. 
 - Use SVG-based notation rendering. Avoid putting renderer-specific objects in lessons or progress records.
 - Use WebAssembly only when profiling justifies it, for example for a CPU-heavy polyphonic transcription engine.
 
-The first lesson uses a small Web Audio oscillator adapter for note and chord playback. It shapes a set of harmonics into a piano-like synthesized tone, reports whether playback started, and requires no sound-engine dependency or external audio asset. Keep the adapter replaceable if a sample-based or dedicated synthesis engine becomes worthwhile.
+The first lesson uses a small Web Audio adapter for note and chord playback. It combines decaying partials and a brief hammer transient into a piano-like synthesized tone, reports whether playback started, and requires no sound-engine dependency or external audio asset. Chord audition plays tones in ascending order over two seconds, then plays the full chord. Keep the adapter replaceable if a sample-based or dedicated synthesis engine becomes worthwhile.
 
 Keep localized interface copy and display formatting in the presentation layer. Domain note letters, accidentals, key IDs, and pitch calculations stay canonical; German display formatting maps B-flat to B and natural B to H without changing those domain values.
 

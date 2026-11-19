@@ -1,5 +1,5 @@
 import { getSignatureForKey, getKeyById, MUSICAL_KEYS } from "../../domain/music/key-signatures";
-import { getDiatonicTriads, getMajorScale, type DiatonicTriad } from "../../domain/music/major-harmony";
+import { getDiatonicTriads, getMajorScale, getNaturalMinorScale, type DiatonicTriad } from "../../domain/music/major-harmony";
 import type { HarmonicFunction, MusicalKey, RomanNumeral, SpelledPitchClass } from "../../domain/music/types";
 
 const DEGREES: RomanNumeral[] = ["I", "ii", "iii", "IV", "V", "vi", "vii°"];
@@ -9,7 +9,7 @@ const FAMILY_DEGREES: Record<HarmonicFunction, RomanNumeral[]> = {
   dominant: ["iii", "V", "vii°"],
 };
 const FAMILY_ORDER: HarmonicFunction[] = ["tonic", "subdominant", "dominant"];
-export const KNOWLEDGE_CHECK_VERSION = 1;
+export const KNOWLEDGE_CHECK_VERSION = 2;
 
 export type KnowledgeCheckQuestion =
   | {
@@ -52,6 +52,7 @@ export type KnowledgeCheckQuestion =
       kind: "scale-degree-note";
       key: MusicalKey;
       degree: number;
+      scaleMode: "major" | "natural-minor";
       answer: SpelledPitchClass;
       options: SpelledPitchClass[];
     }
@@ -101,6 +102,10 @@ function relativeMinorOptions(key: MusicalKey, answer: MusicalKey): MusicalKey[]
 export function createKnowledgeCheck(key: MusicalKey): KnowledgeCheckQuestion[] {
   const chords = getDiatonicTriads(key);
   const scale = getMajorScale(key);
+  const relativeMinor = MUSICAL_KEYS.find(
+    (candidate) => candidate.mode === "minor" && candidate.signatureId === key.signatureId,
+  )!;
+  const minorScale = getNaturalMinorScale(relativeMinor);
   const chordQuestions: KnowledgeCheckQuestion[] = chords.map((chord, index) => {
     const distractors = chords.filter((candidate) => candidate.degree !== chord.degree);
     const start = (index * 2) % distractors.length;
@@ -129,9 +134,6 @@ export function createKnowledgeCheck(key: MusicalKey): KnowledgeCheckQuestion[] 
   }));
 
   const signature = getSignatureForKey(key)!;
-  const relativeMinor = MUSICAL_KEYS.find(
-    (candidate) => candidate.mode === "minor" && candidate.signatureId === key.signatureId,
-  )!;
   const accidentalCount = signature.accidentalCount;
   const countDistractors = [
     accidentalCount === 0 ? 1 : 0,
@@ -174,8 +176,18 @@ export function createKnowledgeCheck(key: MusicalKey): KnowledgeCheckQuestion[] 
       kind: "scale-degree-note",
       key,
       degree: 7,
+      scaleMode: "major",
       answer: scale[6],
       options: shuffle([scale[6], scale[0], scale[2], scale[4]]),
+    },
+    {
+      id: "relative-minor:degree-3",
+      kind: "scale-degree-note",
+      key: relativeMinor,
+      degree: 3,
+      scaleMode: "natural-minor",
+      answer: minorScale[2],
+      options: shuffle([minorScale[2], minorScale[0], minorScale[4], scale[1]]),
     },
     {
       id: "key-relationship:same-tonic",
