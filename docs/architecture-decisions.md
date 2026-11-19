@@ -30,7 +30,7 @@ Note and chord interactions should have an audible result, with replay available
 
 ### 7. Keep input adapters optional
 
-On-screen note/keyboard interaction and browser audio are available first. Web MIDI is an optional input adapter. Microphone pitch recognition, accounts, remote sync, and heavy audio analysis remain later capabilities behind interfaces if/when they are justified.
+On-screen note/keyboard interaction and browser audio remain available in every lesson. Web MIDI is an optional high-accuracy input adapter. Microphone input is also optional: Spotify Basic Pitch analyzes short rolling audio windows for live polyphonic chord and scale input in the browser. Microphone results are approximate and arrive with a short delay; keep this capability behind the input adapter and preserve the on-screen piano fallback.
 
 ### 8. Build feature slices on shared domain contracts
 
@@ -100,7 +100,7 @@ Scoring is objective-specific. A signature identification task may score key spe
 
 ## Initial implementation boundary
 
-The first key-foundations slice now includes framework-independent major-scale and diatonic-triad calculations, a data-driven activity target for all seven triads, an accessible responsive lesson UI, and a small Web Audio playback adapter that produces piano-like synthesized notes/chords and reports playback availability. The lesson does not require an account or external sound dependency. It still does not choose a backend, account model, or notation library.
+The first key-foundations slice now includes framework-independent major-scale and diatonic-triad calculations, a data-driven activity target for all seven triads, an accessible responsive lesson UI, a small Web Audio playback adapter, and optional microphone input. Spotify Basic Pitch analyzes overlapping two-second windows from the live microphone, with its model served locally and inference loaded on demand. Microphone inference is restricted to C4–B5, gates very quiet windows by RMS, applies stricter onset/frame, activation, and duration filters, and disables residual-energy note inference to reduce overtone detections. Chord answers come from the latest usable window while scale events are de-duplicated across overlapping windows. The lesson does not require an account or external sound dependency. It still does not choose a backend, account model, or notation library.
 
 ### First lesson interaction
 

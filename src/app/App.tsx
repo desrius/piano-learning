@@ -11,6 +11,7 @@ import {
   type DiatonicTriad,
 } from "../domain/music/major-harmony";
 import type { Pitch, RomanNumeral } from "../domain/music/types";
+import type { TranscribedNote } from "../adapters/input/basic-pitch-transcription";
 import {
   formatChordSymbol,
   formatFunctionName,
@@ -27,6 +28,7 @@ import { PianoKeyboard } from "../ui/components/PianoKeyboard";
 import { ChordKeyboardDiagram } from "../ui/components/ChordKeyboardDiagram";
 import { KnowledgeCheck } from "../features/key-foundations/KnowledgeCheck";
 import { CircleOfFifths } from "../features/key-foundations/CircleOfFifths";
+import { LiveMicrophoneInput } from "../ui/components/LiveMicrophoneInput";
 
 const KEY_ORDER = [
   "c-major", "g-major", "d-major", "a-major", "e-major", "b-major", "f-sharp-major", "c-sharp-major",
@@ -37,6 +39,7 @@ const LESSON_VIEWS = ["theory", "chords", "practice", "review"] as const;
 type LessonView = (typeof LESSON_VIEWS)[number];
 type Theme = "synth" | "classic";
 type PracticeMode = "chords" | "scales";
+type PracticeInputMode = "keyboard" | "live-microphone";
 type ScaleMode = "major" | "relative-minor";
 
 function initialLanguage(): Language {
@@ -79,8 +82,11 @@ export function App() {
   const [degree, setDegree] = useState<RomanNumeral>("I");
   const [practiceDegree, setPracticeDegree] = useState<RomanNumeral>("I");
   const [practiceMode, setPracticeMode] = useState<PracticeMode>("chords");
+  const [practiceInputMode, setPracticeInputMode] = useState<PracticeInputMode>("keyboard");
   const [scaleMode, setScaleMode] = useState<ScaleMode>("major");
   const [scalePosition, setScalePosition] = useState(0);
+  const scalePositionRef = useRef(scalePosition);
+  scalePositionRef.current = scalePosition;
   const [lastScalePitch, setLastScalePitch] = useState<number | null>(null);
   const [scaleFeedback, setScaleFeedback] = useState<{ kind: "success" | "hint"; message: string } | null>(null);
   const [showPianoHints, setShowPianoHints] = useState(true);
@@ -154,6 +160,7 @@ export function App() {
     setSelectedPitches([]);
     setCompletedDegrees([]);
     setFeedback(null);
+    scalePositionRef.current = 0;
     setScalePosition(0);
     setLastScalePitch(null);
     setScaleFeedback(null);
@@ -194,13 +201,15 @@ export function App() {
     }
 
     setLastScalePitch(midiPitch);
-    if (scaleComplete) return;
+    const currentPosition = scalePositionRef.current;
+    if (currentPosition >= practiceScalePitches.length) return;
 
-    const expectedPitch = practiceScalePitches[scalePosition];
+    const expectedPitch = practiceScalePitches[currentPosition];
     if (!expectedPitch) return;
     if (expectedPitch.midi === midiPitch) {
-      const nextPitch = practiceScalePitches[scalePosition + 1];
-      setScalePosition((position) => position + 1);
+      const nextPitch = practiceScalePitches[currentPosition + 1];
+      scalePositionRef.current = currentPosition + 1;
+      setScalePosition(currentPosition + 1);
       setScaleFeedback({
         kind: "success",
         message: nextPitch
@@ -226,15 +235,26 @@ export function App() {
     });
   };
 
+  const handleMicrophoneNotes = (notes: TranscribedNote[]) => {
+    if (practiceMode === "scales") {
+      notes.forEach((note) => handlePracticePitch(note.pitchMidi));
+      return;
+    }
+    const detectedMidis = notes.map((note) => note.pitchMidi);
+    setSelectedPitches([...new Set(detectedMidis)].sort((a, b) => a - b));
+    setFeedback(null);
+  };
+
   const resetScalePractice = () => {
+    scalePositionRef.current = 0;
     setScalePosition(0);
     setLastScalePitch(null);
     setScaleFeedback(null);
   };
 
-  const checkChord = () => {
+  const checkChord = (answer: number[] = selectedPitches) => {
     if (!activePracticeChord) return;
-    const result = evaluateChordPitchAnswer(activePracticeChord, selectedPitches, 4);
+    const result = evaluateChordPitchAnswer(activePracticeChord, answer, 4);
 
     if (result.correct) {
       setCompletedDegrees((current) =>
@@ -268,7 +288,7 @@ export function App() {
   };
 
   const activePracticeFeedback = practiceMode === "scales" ? scaleFeedback : feedback;
-  let practiceTitle = text.makeChord;
+  let practiceTitle: string = text.makeChord;
   if (practiceMode === "scales") {
     practiceTitle = text.playScaleTitle(formatKeyName(practiceScaleKey, language));
   } else if (activePracticeChord) {
@@ -291,7 +311,7 @@ export function App() {
   } else if (practiceMode === "chords" && activePracticeChord) {
     practiceActions = (
       <>
-        <button type="button" className="check-button" onClick={checkChord} disabled={isCorrect || selectedPitches.length === 0}>
+        <button type="button" className="check-button" onClick={() => checkChord()} disabled={isCorrect || selectedPitches.length === 0}>
           {isCorrect ? text.chordComplete : text.checkChord}
         </button>
         <button type="button" className="text-button" onClick={() => startPractice(activePracticeChord.degree)}>
@@ -570,6 +590,23 @@ export function App() {
               onClick={() => setPracticeMode("scales")}
             >{text.practiceScales}</button>
           </fieldset>
+          <fieldset className="practice-input-switch">
+            <legend className="field-label">{text.practiceInputLabel}</legend>
+            <div className="practice-input-options">
+              {([
+                ["keyboard", text.inputOnScreen],
+                ["live-microphone", text.inputLiveMicrophone],
+              ] as const).map(([inputMode, label]) => (
+                <button
+                  type="button"
+                  key={inputMode}
+                  className={practiceInputMode === inputMode ? "is-selected" : ""}
+                  aria-pressed={practiceInputMode === inputMode}
+                  onClick={() => setPracticeInputMode(inputMode)}
+                >{label}</button>
+              ))}
+            </div>
+          </fieldset>
           {practiceMode === "chords" ? (
             <>
               <fieldset className="practice-chord-picker">
@@ -595,9 +632,11 @@ export function App() {
                 </div>
               </fieldset>
               <p className="practice-prompt">
-                {activePracticeChord
-                  ? text.tapThreeKeys(activePracticeChord.degree, 4)
-                  : text.makeChord}
+                {practiceInputMode === "live-microphone"
+                  ? text.microphoneChordPrompt
+                  : activePracticeChord
+                    ? text.tapThreeKeys(activePracticeChord.degree, 4)
+                    : text.makeChord}
               </p>
               <div className="practice-hints-control">
                 <label className="practice-hints-toggle">
@@ -641,6 +680,16 @@ export function App() {
             <p className="audio-fallback" role="status" aria-live="polite">
               {text.audioFallback}
             </p>
+          )}
+          {practiceInputMode === "live-microphone" && (
+            <LiveMicrophoneInput
+              key={`${practiceMode}-${practiceInputMode}`}
+              active={activeView === "practice"}
+              language={language}
+              mode={practiceMode}
+              formatPitch={(midi) => `${formatKeyboardPitch(midi % 12, language)}${Math.floor(midi / 12) - 1}`}
+              onDetected={handleMicrophoneNotes}
+            />
           )}
           <PianoKeyboard
             selected={practiceKeyboardSelection}

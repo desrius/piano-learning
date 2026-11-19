@@ -21,7 +21,7 @@ For UI and styling work, also follow the scoped [UI and UX instructions](./.gith
 
 Build a browser-based piano learning site that combines a flexible skill map, focused exercises, and a song library. Connect songs and exercises to the skills they practice. Keep lessons short, practical, and usable by beginners while supporting progress into broader musicianship.
 
-For the first release, prioritize an on-screen piano, a few data-driven lessons, note and rhythm practice, playback and a metronome, and a small set of public-domain or original pieces. Add MIDI input as an optional adapter when useful. Treat microphone recognition, cloud accounts, and advanced audio analysis as later options, not core requirements.
+For the first release, prioritize an on-screen piano, a few data-driven lessons, note and rhythm practice, playback and a metronome, and a small set of public-domain or original pieces. Add MIDI input as an optional adapter when useful. Keep microphone recognition optional and experimental: the current lesson uses Spotify Basic Pitch on short rolling audio windows for polyphonic chord and scale input. Cloud accounts and advanced live audio analysis remain later options, not core requirements.
 
 ## Technical direction
 
@@ -33,7 +33,7 @@ For the first release, prioritize an on-screen piano, a few data-driven lessons,
 - Use browser audio APIs for playback and timing. Always provide an on-screen keyboard; MIDI and microphone input must remain optional and show a useful fallback when unavailable or denied.
 - Treat sound as a core part of musical interaction: notes and chords that learners inspect, select, or play should have an audible playback action. Start audio from a user gesture, handle suspended or unavailable audio, and give learners a clear fallback when sound cannot play.
 - Keep the initial system modular without building a plugin platform. Add abstractions where a real variation exists.
-- Do not add WebAssembly or complex polyphonic microphone transcription unless measured needs justify the cost.
+- Do not add custom WebAssembly. Keep live polyphonic microphone recognition windowed and optional unless measured needs justify more advanced analysis.
 
 ## Learning and feedback
 

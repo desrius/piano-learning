@@ -22,6 +22,7 @@ flowchart TD
   Runtime --> Feedback[Visual and spoken feedback]
   Input --> MIDI[Web MIDI]
   Input --> Mic[Microphone analysis]
+  Mic --> BasicPitch[Basic Pitch rolling-window note transcription]
   Input --> Keys[On-screen keyboard]
   Feedback --> Notation[Notation renderer]
   Feedback --> Piano[Piano keyboard view]
@@ -58,6 +59,8 @@ An exercise type implements a small lifecycle: `start(context)`, `handle(event)`
 
 Scoring is a policy supplied to the exercise. For example, an early note-reading task can require pitch only, while a later performance task can evaluate pitch, onset tolerance, duration, and hand/voice. Feedback maps a result to a hint or visual response; it does not change the underlying target.
 
+Microphone input is an optional live path. The adapter buffers two-second mono windows and analyzes them with Spotify Basic Pitch in the browser, reporting simultaneous note events for chord practice and ordered note events for scale practice. It constrains inference to the practice keyboard's C4–B5 range, gates very quiet windows by RMS, and filters notes by onset/frame confidence, model activation, and duration. Chord input reflects the latest usable window rather than accumulating detections across windows; scale input de-duplicates overlapping note events. This introduces a short detection delay and acoustic results remain approximate; do not score detailed note releases or timing as if they were MIDI events. Keep the on-screen piano available as a fallback.
+
 ## Content model
 
 Use data rather than a new page for each lesson. A lesson can reference one or more exercises and objectives:
@@ -87,4 +90,4 @@ Track attempts against stable skill IDs. Store what happened (answer, timing, se
 2. Add playback/metronome and note/rhythm activities.
 3. Add MIDI as an input adapter; report device availability and permission state in the UI.
 4. Add reusable notation rendering, skill progress, and song practice.
-5. Add optional microphone input or account synchronization only when their user value is clear.
+5. Keep optional microphone input available as an experiment; add account synchronization only when its user value is clear.
