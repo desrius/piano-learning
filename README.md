@@ -19,7 +19,18 @@ The first lesson is **The chords inside a key**, arranged in four focused views:
 
 Practice also includes ascending one-octave scale activities for the selected major key and its relative natural-minor key, beginning from each scale's own tonic. Each piano-key press is checked immediately, with the expected note and a retry cue on mistakes. Review samples scale-degree identification across both scales and asks learners to play a full scale from memory. Chord playback presents the chord tones as a two-second ascending sequence, then plays the full chord together.
 
-Run the app locally with `npm run dev`, then open the local address printed by Vite. No account or MIDI keyboard is needed. Microphone input requires browser permission and HTTPS or localhost.
+Shared `@desrius/*` dependencies are hosted by GitHub Packages. Export a GitHub personal access
+token with `read:packages` before installing:
+
+```bash
+export NODE_AUTH_TOKEN=github_personal_access_token
+pnpm install
+pnpm dev
+```
+
+Do not commit the token. npmjs is still used for all third-party dependencies.
+
+Then open the local address printed by Vite. No account or MIDI keyboard is needed. Microphone input requires browser permission and HTTPS or localhost.
 
 ## Suggested first release
 

@@ -29,6 +29,8 @@ import { ChordKeyboardDiagram } from "../ui/components/ChordKeyboardDiagram";
 import { KnowledgeCheck } from "../features/key-foundations/KnowledgeCheck";
 import { CircleOfFifths } from "../features/key-foundations/CircleOfFifths";
 import { LiveMicrophoneInput } from "../ui/components/LiveMicrophoneInput";
+import { AppShell } from "@desrius/app-shell";
+import { signOut } from "../auth-client";
 
 const KEY_ORDER = [
   "c-major", "g-major", "d-major", "a-major", "e-major", "b-major", "f-sharp-major", "c-sharp-major",
@@ -322,12 +324,10 @@ export function App() {
   }
 
   return (
-    <main className="app-shell" lang={language}>
-      <header className="site-header">
-        <a className="brand" href="#lesson" aria-label={text.home(text.appName)}>
-          <span className="brand-mark" aria-hidden="true">♪</span>
-          <span>{text.appName}</span>
-        </a>
+    <AppShell
+      appId="music"
+      appName={text.appName}
+      accountAction={
         <div className="header-actions">
           <span className="header-note">{text.tagline}</span>
           <label className="visually-hidden" htmlFor="language-select">{text.language}</label>
@@ -354,8 +354,13 @@ export function App() {
             <option value="synth">{text.synthTheme}</option>
             <option value="classic">{text.classicTheme}</option>
           </select>
+          <button className="imantas-sign-out" type="button" onClick={() => void signOut()}>
+            Abmelden
+          </button>
         </div>
-      </header>
+      }
+    >
+    <main className="app-content" lang={language}>
 
       <section className="lesson-heading" id="lesson" aria-labelledby="page-title">
         <div>
@@ -751,5 +756,6 @@ export function App() {
         <button type="button" onClick={() => { changeKey("c-major"); setPracticeMode("chords"); setScaleMode("major"); setActiveView("theory"); }}>{text.resetLesson}</button>
       </footer>
     </main>
+    </AppShell>
   );
 }
