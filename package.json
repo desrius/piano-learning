@@ -10,7 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@desrius/app-shell": "^0.1.0",
+    "@desrius/app-shell": "^0.1.2",
     "@desrius/auth-client": "^0.1.0",
     "@desrius/design-tokens": "^0.1.0",
     "@spotify/basic-pitch": "^1.0.1",
